@@ -1,0 +1,30 @@
+{
+  "name": "speclens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "bin": {
+    "speclens": "./cli.js"
+  },
+  "files": [
+    "app.js",
+    "index.html",
+    "styles.css",
+    "sample-data.js",
+    "project-data.js",
+    "git-history.js",
+    "server.mjs",
+    "cli.js",
+    "packages/core/index.js",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

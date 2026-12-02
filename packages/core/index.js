@@ -1,0 +1,912 @@
+const DOCUMENT_TYPES = new Set([
+  "spec",
+  "plan",
+  "tasks",
+  "research",
+  "data-model",
+  "api-contract"
+]);
+const REQUIREMENT_ID_PATTERN = /\b((?:NFR|FR|REQ)[-_]?\d+)\b/gi;
+const STORY_ID_PATTERN = /\b(US[-_]?\d+)\b/gi;
+const REQUIREMENT_DEFINITION_PATTERN = /^\s*[-*]?\s*(?:\*\*((?:NFR|FR|REQ)[-_]?\d+)\*\*|((?:NFR|FR|REQ)[-_]?\d+))\s*[:–-]\s*(.+?)\s*$/i;
+
+/**
+ * @typedef {object} SourceReference
+ * @property {string} path Project-relative source path.
+ * @property {number} line One-based source line.
+ *
+ * @typedef {object} SemanticItem
+ * @property {string} feature Feature title.
+ * @property {string} featureSlug Feature folder name.
+ * @property {SourceReference} source Source file and line.
+ *
+ * @typedef {object} DocumentRecord
+ * @property {"spec"|"plan"|"tasks"|"research"|"data-model"|"api-contract"} type
+ * @property {string} path Project-relative source path.
+ * @property {string} content Original decoded Markdown text.
+ * @property {number} [lastModified]
+ */
+
+function normalizePath(path) {
+  return String(path || "")
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/\/{2,}/g, "/");
+}
+
+function splitLines(content) {
+  return String(content ?? "").split(/\r\n|\n|\r/);
+}
+
+function lineForMatching(line, index) {
+  return index === 0 ? line.replace(/^\uFEFF/, "") : line;
+}
+
+function folderTitle(slug) {
+  return slug.replace(/^\d+[-_]?/, "").replace(/[-_]+/g, " ").trim()
+    .replace(/(^|\s)\S/g, value => value.toUpperCase());
+}
+
+function firstHeading(content) {
+  const lines = splitLines(content);
+  for (let index = 0; index < lines.length; index++) {
+    const match = lineForMatching(lines[index], index).match(/^#\s+(.+?)\s*#*\s*$/);
+    if (match) return match[1].trim();
+  }
+  return "";
+}
+
+function firstSummaryParagraph(content) {
+  const lines = splitLines(content);
+  for (let index = 0; index < lines.length; index++) {
+    if (!/^##\s+(?:summary|overview)\s*#*\s*$/i.test(lineForMatching(lines[index], index))) continue;
+    const paragraph = [];
+    for (let cursor = index + 1; cursor < lines.length; cursor++) {
+      const line = lineForMatching(lines[cursor], cursor);
+      if (/^#{1,6}\s/.test(line)) break;
+      if (!line.trim()) {
+        if (paragraph.length) break;
+        continue;
+      }
+      paragraph.push(line.trim());
+    }
+    return paragraph.join(" ");
+  }
+  return "";
+}
+
+function recognizedFeatureDocument(path) {
+  const match = path.match(/(?:^|\/)specs\/([^/]+)\/([^/]+)\.md$/i);
+  if (!match) return null;
+  const type = match[2].toLowerCase();
+  if (!DOCUMENT_TYPES.has(type)) return null;
+  return { slug: match[1], type };
+}
+
+function findConstitution(files) {
+  return files.find(file => /(?:^|\/)\.specify\/memory\/constitution\.md$/i.test(file.path))
+    || files.find(file => /(?:^|\/)constitution\.md$/i.test(file.path))
+    || null;
+}
+
+function parseRequirements(document, feature) {
+  const requirements = [];
+  forEachOutsideCodeFence(document.content, (line, lineNumber) => {
+    const match = line.match(/^\s*[-*]?\s*(?:\*\*((?:FR|NFR|REQ)[-_]?\d+)\*\*|((?:FR|NFR|REQ)[-_]?\d+))\s*[:–-]\s*(.+?)\s*$/i);
+    if (!match) return;
+    const id = (match[1] || match[2]).toUpperCase();
+    requirements.push({
+      id,
+      description: match[3].trim(),
+      type: id.startsWith("NFR") ? "Non-functional" : "Functional",
+      feature: feature.name,
+      featureSlug: feature.slug,
+      source: { path: document.path, line: lineNumber }
+    });
+  });
+  return requirements;
+}
+
+function isAcceptanceHeading(line) {
+  return Boolean(acceptanceHeadingTitle(line));
+}
+
+function acceptanceHeadingTitle(line) {
+  const text = String(line).replace(/^\s*#{4,6}\s+/, "").trim();
+  return text.match(/^\*{0,2}\s*(Acceptance\s+(?:Scenarios?|Criteria))\s*\*{0,2}\s*:?$/i)?.[1] || "";
+}
+
+function isStorySubsectionHeading(line) {
+  return /^\s{0,3}#{4,6}\s+/.test(line) || /^\s*\*\*[^*]+\*\*\s*:?\s*$/.test(line);
+}
+
+function trimSourceLines(lines) {
+  let start = 0;
+  let end = lines.length;
+  while (start < end && !lines[start].text.trim()) start++;
+  while (end > start && !lines[end - 1].text.trim()) end--;
+  return {
+    text: lines.slice(start, end).map(item => item.text).join("\n"),
+    startIndex: start < end ? lines[start].index : null
+  };
+}
+
+function parseAcceptanceScenarios(lines, outsideCode, documentPath) {
+  const stepPattern = /\*{0,2}\b(Given|When|Then)\b\*{0,2}\s*:?\s*/gi;
+  const candidates = [];
+  let current = null;
+
+  const finishCandidate = () => {
+    if (!current) return;
+    const { given, when, then } = current.steps;
+    if (!current.invalid && given?.text && when?.text && then?.text) {
+      candidates.push({
+        given,
+        when,
+        then,
+        source: given.source,
+        lineIndexes: [...current.lineIndexes]
+      });
+    }
+    current = null;
+  };
+
+  for (const item of lines) {
+    if (!outsideCode.has(item.index)) continue;
+    const markers = [...item.text.matchAll(stepPattern)];
+    if (!markers.length) continue;
+    const lineIndexes = new Set([item.index]);
+    for (let index = 0; index < markers.length; index++) {
+      const marker = markers[index];
+      const kind = marker[1].toLowerCase();
+      const next = markers[index + 1];
+      const rawText = item.text.slice(marker.index + marker[0].length, next ? next.index : item.text.length);
+      const prefix = index === 0
+        ? item.text.slice(0, marker.index).replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, "").trim()
+        : "";
+      const step = {
+        text: [prefix, rawText.trim()].filter(Boolean).join(" "),
+        source: { path: documentPath, line: item.index + 1 }
+      };
+
+      if (kind === "given") {
+        finishCandidate();
+        current = { steps: { given: step }, lineIndexes: new Set(lineIndexes), invalid: false };
+        continue;
+      }
+
+      if (!current) continue;
+      current.lineIndexes.add(item.index);
+      const expected = kind === "when" ? !current.steps.when && !current.steps.then : Boolean(current.steps.when) && !current.steps.then;
+      if (!expected) {
+        current.invalid = true;
+        continue;
+      }
+      current.steps[kind] = step;
+    }
+  }
+  finishCandidate();
+
+  const consumed = new Set(candidates.flatMap(candidate => candidate.lineIndexes));
+  const scenarios = candidates.map(({ lineIndexes, ...scenario }, index) => ({ index: index + 1, ...scenario }));
+  const notes = lines
+    .filter(item => item.text.trim() && !consumed.has(item.index))
+    .map(item => ({ text: item.text, source: { path: documentPath, line: item.index + 1 } }));
+  return { scenarios, notes };
+}
+
+function parseUserStories(document, feature) {
+  const lines = splitLines(document.content);
+  const headings = [];
+  const outsideCode = new Set();
+  forEachOutsideCodeFence(document.content, (_line, lineNumber) => outsideCode.add(lineNumber - 1));
+  for (let index = 0; index < lines.length; index++) {
+    if (!outsideCode.has(index)) continue;
+    const match = lineForMatching(lines[index], index).match(/^###\s+User Story\s+(\d+)\s*[-–:]\s*(.+?)(?:\s*\(Priority:\s*(P\d)\))?\s*$/i);
+    if (match) headings.push({ index, sequence: Number(match[1]), title: match[2].trim(), priority: match[3] });
+  }
+
+  return headings.map(({ index, sequence, title, priority }) => {
+    let end = index + 1;
+    while (end < lines.length && (!outsideCode.has(end) || !/^#{1,3}\s/.test(lineForMatching(lines[end], end)))) end++;
+    const body = lines.slice(index + 1, end).map((text, offset) => ({ text, index: index + 1 + offset }));
+    const description = body.map(item => item.text).join("\n").trim();
+    const acceptanceHeaderIndexes = body.filter(item => outsideCode.has(item.index) && isAcceptanceHeading(item.text));
+    const firstAcceptance = acceptanceHeaderIndexes[0] || null;
+    const firstAcceptanceIndex = firstAcceptance?.index ?? null;
+    const narrativeLines = firstAcceptanceIndex === null
+      ? body
+      : body.filter(item => item.index < firstAcceptanceIndex);
+    const narrative = trimSourceLines(narrativeLines);
+    const acceptanceStartLine = firstAcceptanceIndex === null ? null : firstAcceptanceIndex + 1;
+
+    const acceptanceLines = [];
+    const otherContentLines = [];
+    let inAcceptance = false;
+    for (const item of body) {
+      if (outsideCode.has(item.index) && isAcceptanceHeading(item.text)) {
+        inAcceptance = true;
+        continue;
+      }
+      if (inAcceptance && outsideCode.has(item.index) && isStorySubsectionHeading(item.text)) {
+        inAcceptance = false;
+        otherContentLines.push(item);
+        continue;
+      }
+      if (inAcceptance) acceptanceLines.push(item);
+      else if (firstAcceptanceIndex !== null && item.index > firstAcceptanceIndex) otherContentLines.push(item);
+    }
+    const { scenarios: acceptanceScenarios, notes: acceptanceNotes } = parseAcceptanceScenarios(acceptanceLines, outsideCode, document.path);
+    const otherContent = trimSourceLines(otherContentLines);
+    const story = {
+      id: `US-${String(sequence).padStart(3, "0")}`,
+      idOrigin: "generated",
+      sourceHeading: lines[index],
+      title,
+      description,
+      narrative: narrative.text,
+      ...(narrative.startIndex !== null ? { narrativeStartLine: narrative.startIndex + 1 } : {}),
+      ...(acceptanceStartLine !== null ? { acceptanceStartLine } : {}),
+      ...(firstAcceptance ? { acceptanceTitle: acceptanceHeadingTitle(firstAcceptance.text) } : {}),
+      acceptanceScenarios,
+      acceptanceNotes,
+      otherContent: otherContent.text,
+      ...(otherContent.startIndex !== null ? { otherContentStartLine: otherContent.startIndex + 1 } : {}),
+      feature: feature.name,
+      featureSlug: feature.slug,
+      source: { path: document.path, line: index + 1 },
+      endLine: end
+    };
+    if (priority) story.priority = priority.toUpperCase();
+    return story;
+  });
+}
+
+function parseTasks(document, feature) {
+  const tasks = [];
+  let phase = null;
+  let sectionTitle = "";
+  forEachOutsideCodeFence(document.content, (line, lineNumber) => {
+    const sourceLine = lineForMatching(line, lineNumber - 1);
+    const heading = sourceLine.match(/^ {0,3}(#{1,6})\s+(.+?)\s*$/);
+    if (heading) {
+      const level = heading[1].length;
+      const headingTitle = heading[2].replace(/[\t ]+#+[\t ]*$/, "").trim();
+      const phaseMatch = level === 2 ? headingTitle.match(/^Phase\s+(\d+)\s*:\s*(.+)$/i) : null;
+      if (level <= 2) {
+        phase = null;
+        sectionTitle = "";
+        if (phaseMatch) {
+          const phaseTitle = phaseMatch[2].trim();
+          const storyMatch = phaseTitle.match(/\bUser Story\s+(\d+)\b/i);
+          const storyRemainder = storyMatch
+            ? phaseTitle.slice(storyMatch.index + storyMatch[0].length)
+              .replace(/\s*\(Priority:\s*P\d+\s*\)/i, "")
+              .replace(/\s*🎯\s*MVP\s*$/i, "")
+              .replace(/^\s*[-–—]\s*/, "")
+              .trim()
+            : "";
+          const priority = phaseTitle.match(/\(Priority:\s*(P\d+)\s*\)/i)?.[1]?.toUpperCase();
+          phase = {
+            phaseNumber: Number(phaseMatch[1]),
+            phaseTitle,
+            ...(storyMatch ? { phaseStoryNumber: Number(storyMatch[1]) } : {}),
+            ...(storyRemainder ? { phaseStoryTitle: storyRemainder } : {}),
+            ...(priority ? { phasePriority: priority } : {})
+          };
+        }
+      } else {
+        sectionTitle = headingTitle;
+      }
+      return;
+    }
+    const match = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$/);
+    if (!match) return;
+    const description = match[2].trim();
+    const taskId = description.match(/^(T\d+)\b/i)?.[1];
+    const storyId = description.match(/\[(US[-_]?\d+)\]/i)?.[1];
+    tasks.push({
+      description,
+      completed: match[1].toLowerCase() === "x",
+      feature: feature.name,
+      featureSlug: feature.slug,
+      source: { path: document.path, line: lineNumber },
+      ...(taskId ? { taskId } : {}),
+      ...(description.match(/\[P\]/i) ? { parallelizable: true } : {}),
+      ...(storyId ? { storyId } : {}),
+      ...(phase ? { ...phase } : {}),
+      ...(sectionTitle ? { sectionTitle } : {})
+    });
+  });
+  return tasks;
+}
+
+function normalizedRequirementId(id) {
+  return String(id).toLowerCase().replace(/[-_]/g, "");
+}
+
+function compareText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/** Visit source lines outside matching Markdown backtick and tilde fences. */
+function forEachOutsideCodeFence(content, visit) {
+  let activeFence = null;
+  splitLines(content).forEach((line, index) => {
+    if (activeFence) {
+      const closing = line.match(/^ {0,3}(`+|~+)\s*$/);
+      if (closing && closing[1][0] === activeFence.character && closing[1].length >= activeFence.length) {
+        activeFence = null;
+      }
+      return;
+    }
+
+    const opening = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (opening && !(opening[1][0] === "`" && opening[2].includes("`"))) {
+      activeFence = { character: opening[1][0], length: opening[1].length };
+      return;
+    }
+
+    visit(line, index + 1);
+  });
+}
+
+function sourceReference(path, line) {
+  return { path, line };
+}
+
+function getRequirementDefinitions(specDocument) {
+  const definitions = [];
+  if (!specDocument) return definitions;
+
+  forEachOutsideCodeFence(specDocument.content, (line, lineNumber) => {
+    const match = line.match(REQUIREMENT_DEFINITION_PATTERN);
+    if (!match) return;
+    const id = match[1] || match[2];
+    definitions.push({
+      id,
+      normalizedId: normalizedRequirementId(id),
+      source: sourceReference(specDocument.path, lineNumber)
+    });
+  });
+  return definitions;
+}
+
+function createValidationIssue({ code, identifier, feature, sources, message }) {
+  const locations = sources.map(source => sourceReference(source.path, source.line));
+  return {
+    code,
+    severity: "error",
+    identifier,
+    feature: feature.name,
+    featureSlug: feature.slug,
+    source: sourceReference(locations[0].path, locations[0].line),
+    sources: locations,
+    message
+  };
+}
+
+/**
+ * Validate feature-local requirement definitions and references without
+ * changing the parsed project or any source document.
+ *
+ * @param {import("./index.d.ts").SpecProject} project
+ * @returns {import("./index.d.ts").ValidationIssue[]}
+ */
+export function validateSpecKitProject(project) {
+  const issues = [];
+
+  for (const feature of project?.features || []) {
+    const documents = (feature.documents || []).filter(document => DOCUMENT_TYPES.has(document.type));
+    const specDocument = documents.find(document => document.type === "spec");
+    const definitions = getRequirementDefinitions(specDocument);
+    const definitionsById = new Map();
+    for (const definition of definitions) {
+      const group = definitionsById.get(definition.normalizedId) || [];
+      group.push(definition);
+      definitionsById.set(definition.normalizedId, group);
+    }
+
+    for (const group of definitionsById.values()) {
+      if (group.length < 2) continue;
+      const locations = group.map(definition => definition.source);
+      issues.push(createValidationIssue({
+        code: "DUPLICATE_REQUIREMENT_ID",
+        identifier: group[0].id,
+        feature,
+        sources: locations,
+        message: `Identifier ${group[0].id} is defined ${group.length} times in ${feature.name}.`
+      }));
+    }
+
+    const definedIds = new Set(definitionsById.keys());
+    for (const document of documents) {
+      forEachOutsideCodeFence(document.content, (line, lineNumber) => {
+        for (const match of line.matchAll(REQUIREMENT_ID_PATTERN)) {
+          const identifier = match[1];
+          if (definedIds.has(normalizedRequirementId(identifier))) continue;
+          const location = sourceReference(document.path, lineNumber);
+          issues.push(createValidationIssue({
+            code: "UNRESOLVED_REQUIREMENT_REFERENCE",
+            identifier,
+            feature,
+            sources: [location],
+            message: `Reference ${identifier} is not defined in ${feature.name}.`
+          }));
+        }
+      });
+    }
+
+  }
+
+  return issues.sort((left, right) =>
+    compareText(left.featureSlug, right.featureSlug)
+    || compareText(left.source.path, right.source.path)
+    || left.source.line - right.source.line
+    || compareText(left.code, right.code)
+    || compareText(normalizedRequirementId(left.identifier), normalizedRequirementId(right.identifier))
+    || compareText(left.identifier, right.identifier)
+  );
+}
+
+function normalizedStoryId(id) {
+  const match = String(id).match(/^US[-_]?0*(\d+)$/i);
+  return match ? `us${Number(match[1])}` : String(id).toLowerCase().replace(/[-_]/g, "");
+}
+
+function traceabilityNode(type, item, feature) {
+  const node = {
+    type,
+    label: type === "task" ? item.description : type === "userStory" ? item.title : item.description,
+    feature: feature.name,
+    featureSlug: feature.slug,
+    source: sourceReference(item.source.path, item.source.line)
+  };
+  if (item.id) node.id = item.id;
+  if (item.idOrigin) node.idOrigin = item.idOrigin;
+  else if (type === "requirement") node.idOrigin = "authored";
+  return node;
+}
+
+function traceabilityNodeKey(node) {
+  return [node.type, node.id || "", node.source.path, node.source.line].join("|");
+}
+
+function storyRanges(feature, specDocument) {
+  if (!specDocument) return [];
+  const lines = splitLines(specDocument.content);
+  const outsideCode = new Set();
+  forEachOutsideCodeFence(specDocument.content, (_line, lineNumber) => outsideCode.add(lineNumber - 1));
+
+  return (feature.userStories || []).map(story => {
+    const startIndex = story.source.line - 1;
+    let endIndex = startIndex + 1;
+    while (endIndex < lines.length && (!outsideCode.has(endIndex) || !/^#{1,3}\s/.test(lineForMatching(lines[endIndex], endIndex)))) endIndex++;
+    return { story, startLine: story.source.line, endLine: (story.endLine || endIndex) + 1 };
+  }).sort((left, right) => left.startLine - right.startLine);
+}
+
+/**
+ * Extract direct traceability links from explicit same-feature ID mentions.
+ *
+ * @param {import("./index.d.ts").SpecProject} project
+ * @returns {import("./index.d.ts").TraceabilityLink[]}
+ */
+export function extractTraceabilityLinks(project) {
+  const links = [];
+  const seen = new Set();
+
+  const addLink = (feature, from, to, identifier, source) => {
+    const id = [feature.slug, traceabilityNodeKey(from), traceabilityNodeKey(to), source.path, source.line].join("|");
+    if (seen.has(id)) return;
+    seen.add(id);
+    links.push({
+      id,
+      relation: "references",
+      explicit: true,
+      identifier,
+      feature: feature.name,
+      featureSlug: feature.slug,
+      from,
+      to,
+      source: sourceReference(source.path, source.line)
+    });
+  };
+
+  for (const feature of project?.features || []) {
+    const documents = (feature.documents || []).filter(document => DOCUMENT_TYPES.has(document.type));
+    const specDocument = documents.find(document => document.type === "spec");
+    const tasksDocument = documents.find(document => document.type === "tasks");
+    const requirementsById = new Map();
+    for (const requirement of feature.requirements || []) {
+      const key = normalizedRequirementId(requirement.id);
+      const group = requirementsById.get(key) || [];
+      group.push(requirement);
+      requirementsById.set(key, group);
+    }
+    const uniqueRequirements = new Map([...requirementsById.entries()]
+      .filter(([, group]) => group.length === 1)
+      .map(([key, group]) => [key, group[0]]));
+    const storiesById = new Map();
+    for (const story of feature.userStories || []) {
+      const key = normalizedStoryId(story.id);
+      const group = storiesById.get(key) || [];
+      group.push(story);
+      storiesById.set(key, group);
+    }
+    const uniqueStories = new Map([...storiesById.entries()]
+      .filter(([, group]) => group.length === 1)
+      .map(([key, group]) => [key, group[0]]));
+
+    const ranges = storyRanges(feature, specDocument);
+    if (specDocument && ranges.length) {
+      forEachOutsideCodeFence(specDocument.content, (line, lineNumber) => {
+        const range = ranges.find(candidate => lineNumber >= candidate.startLine && lineNumber < candidate.endLine);
+        if (!range) return;
+        for (const match of line.matchAll(REQUIREMENT_ID_PATTERN)) {
+          const requirement = uniqueRequirements.get(normalizedRequirementId(match[1]));
+          if (!requirement) continue;
+          addLink(
+            feature,
+            traceabilityNode("userStory", range.story, feature),
+            traceabilityNode("requirement", requirement, feature),
+            match[1],
+            sourceReference(specDocument.path, lineNumber)
+          );
+        }
+      });
+    }
+
+    if (!tasksDocument) continue;
+    for (const task of feature.tasks || []) {
+      const taskNode = traceabilityNode("task", task, feature);
+      const source = task.source;
+      for (const match of task.description.matchAll(REQUIREMENT_ID_PATTERN)) {
+        const requirement = uniqueRequirements.get(normalizedRequirementId(match[1]));
+        if (!requirement) continue;
+        addLink(
+          feature,
+          taskNode,
+          traceabilityNode("requirement", requirement, feature),
+          match[1],
+          source
+        );
+      }
+      for (const match of task.description.matchAll(STORY_ID_PATTERN)) {
+        const story = uniqueStories.get(normalizedStoryId(match[1]));
+        if (!story) continue;
+        addLink(
+          feature,
+          traceabilityNode("userStory", story, feature),
+          taskNode,
+          match[1],
+          source
+        );
+      }
+    }
+  }
+
+  return links.sort((left, right) =>
+    compareText(left.featureSlug, right.featureSlug)
+    || compareText(left.source.path, right.source.path)
+    || left.source.line - right.source.line
+    || compareText(left.from.type, right.from.type)
+    || compareText(left.to.type, right.to.type)
+    || compareText(left.identifier, right.identifier)
+    || compareText(left.id, right.id)
+  );
+}
+
+const ER_ENTITY_NAME = "[A-Za-z_][A-Za-z0-9_]*";
+const ER_RELATIONSHIP_PATTERN = new RegExp(`^(${ER_ENTITY_NAME})\\s+([|o}{]{1,2})(--|\\.\\.)([|o}{]{1,2})\\s+(${ER_ENTITY_NAME})(?:\\s*:\\s*(.+?))?\\s*$`);
+const ER_ENTITY_BLOCK_PATTERN = new RegExp(`^(${ER_ENTITY_NAME})\\s*\\{\\s*$`);
+const ER_ATTRIBUTE_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*(?:\(\d+(?:,\s*\d+)?\))?)\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+(PK|FK|UK))?(?:\s+"([^"]*)")?\s*$/;
+
+function parseErDiagramLines(lines, lineIndexes, feature, document, diagramId, directiveIndex) {
+  const entities = new Map();
+  const relationships = [];
+  const unsupportedLines = [];
+  let activeEntity = null;
+
+  const sourceAt = index => sourceReference(document.path, (lineIndexes[index] ?? index) + 1);
+  const ensureEntity = (name, source) => {
+    if (!entities.has(name)) {
+      entities.set(name, {
+        name,
+        feature: feature.name,
+        featureSlug: feature.slug,
+        source,
+        attributes: [],
+        declared: false
+      });
+    }
+    return entities.get(name);
+  };
+
+  for (let index = directiveIndex + 1; index < lines.length; index++) {
+    const raw = lineForMatching(lines[index], index);
+    const line = raw.trim();
+    if (!line || line.startsWith("%%")) continue;
+
+    if (activeEntity) {
+      if (line === "}") {
+        activeEntity = null;
+        continue;
+      }
+      const attribute = line.match(ER_ATTRIBUTE_PATTERN);
+      if (!attribute) {
+        unsupportedLines.push(sourceAt(index).line);
+        continue;
+      }
+      activeEntity.attributes.push({
+        type: attribute[1],
+        name: attribute[2],
+        ...(attribute[3] ? { key: attribute[3] } : {}),
+        ...(attribute[4] ? { description: attribute[4] } : {}),
+        source: sourceAt(index)
+      });
+      continue;
+    }
+
+    const entityBlock = line.match(ER_ENTITY_BLOCK_PATTERN);
+    if (entityBlock) {
+      const entity = ensureEntity(entityBlock[1], sourceAt(index));
+      if (entity.declared) unsupportedLines.push(sourceAt(index).line);
+      entity.declared = true;
+      entity.source = sourceAt(index);
+      activeEntity = entity;
+      continue;
+    }
+
+    const relationship = line.match(ER_RELATIONSHIP_PATTERN);
+    if (relationship) {
+      const [, fromEntity, fromCardinality, connector, toCardinality, toEntity, label] = relationship;
+      ensureEntity(fromEntity, sourceAt(index));
+      ensureEntity(toEntity, sourceAt(index));
+      relationships.push({
+        fromEntity,
+        fromCardinality,
+        connector,
+        toCardinality,
+        toEntity,
+        ...(label ? { label: label.trim() } : {}),
+        source: sourceAt(index)
+      });
+      continue;
+    }
+
+    unsupportedLines.push(sourceAt(index).line);
+  }
+
+  if (activeEntity) unsupportedLines.push(activeEntity.source.line);
+  const uniqueUnsupportedLines = [...new Set(unsupportedLines)].sort((left, right) => left - right);
+  if (!entities.size) uniqueUnsupportedLines.push(sourceAt(directiveIndex).line);
+  const allUnsupportedLines = [...new Set(uniqueUnsupportedLines)].sort((left, right) => left - right);
+  const supported = allUnsupportedLines.length === 0;
+  return {
+    id: diagramId,
+    title: "",
+    feature: feature.name,
+    featureSlug: feature.slug,
+    source: sourceAt(directiveIndex),
+    supported,
+    unsupportedLines: allUnsupportedLines,
+    entities: supported ? [...entities.values()].map(({ declared, ...entity }) => entity) : [],
+    relationships: supported ? relationships : []
+  };
+}
+
+function previousHeading(lines, lineIndex, fallback) {
+  for (let index = lineIndex - 1; index >= 0; index--) {
+    const heading = lineForMatching(lines[index], index).match(/^ {0,3}#{1,4}\s+(.+?)\s*#*\s*$/);
+    if (heading) return heading[1].trim();
+  }
+  return fallback;
+}
+
+/**
+ * Extract source-mapped entities and direct relationships from supported Mermaid ER blocks.
+ * The parser deliberately recognizes a small syntax subset and fails closed on other contents.
+ *
+ * @param {import("./index.d.ts").SpecProject} project
+ * @returns {import("./index.d.ts").DataModelDiagram[]}
+ */
+export function extractDataModelDiagrams(project) {
+  const diagrams = [];
+  for (const feature of project?.features || []) {
+    for (const document of (feature.documents || []).filter(item => item.type === "data-model")) {
+      const lines = splitLines(document.content);
+      let activeFence = null;
+      let mermaidLines = null;
+      let diagramNumber = 0;
+
+      const collectDiagram = (contentLines, unterminated = false) => {
+        const directiveIndex = contentLines.findIndex(({ text }) => text.trim() && !text.trim().startsWith("%%"));
+        if (directiveIndex < 0 || contentLines[directiveIndex].text.trim() !== "erDiagram") return;
+        diagramNumber += 1;
+        const blockStart = contentLines[0]?.index ?? 0;
+        const blockLines = contentLines.map(({ text }) => text);
+        const diagramId = `${feature.slug}:${document.path}:${contentLines[directiveIndex].index + 1}`;
+        const parsed = parseErDiagramLines(blockLines, contentLines.map(({ index }) => index), feature, document, diagramId, directiveIndex);
+        if (unterminated) {
+          parsed.supported = false;
+          parsed.unsupportedLines = [...new Set([...parsed.unsupportedLines, activeFence.openingIndex + 1])].sort((left, right) => left - right);
+          parsed.entities = [];
+          parsed.relationships = [];
+        }
+        parsed.title = previousHeading(lines, blockStart, `Data model ${diagramNumber}`);
+        diagrams.push(parsed);
+      };
+
+      for (let index = 0; index < lines.length; index++) {
+        const line = lineForMatching(lines[index], index);
+        if (activeFence) {
+          const closing = line.match(/^ {0,3}(`+|~+)\s*$/);
+          if (closing && closing[1][0] === activeFence.character && closing[1].length >= activeFence.length) {
+            if (activeFence.language === "mermaid") collectDiagram(mermaidLines || []);
+            activeFence = null;
+            mermaidLines = null;
+          } else if (activeFence.language === "mermaid") {
+            mermaidLines.push({ text: line, index });
+          }
+          continue;
+        }
+
+        const opening = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+        if (!opening || (opening[1][0] === "`" && opening[2].includes("`"))) continue;
+        const language = opening[2].trim().split(/\s+/, 1)[0].toLowerCase();
+        activeFence = { character: opening[1][0], length: opening[1].length, language, openingIndex: index };
+        if (language === "mermaid") mermaidLines = [];
+      }
+
+      if (activeFence?.language === "mermaid" && mermaidLines) collectDiagram(mermaidLines, true);
+    }
+  }
+  return diagrams;
+}
+
+const API_METHOD_PATTERN = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)[\t ]+(\/[^\s]+?)(?:[\t ]+(?:—|–|-)[\t ]+(.+?))?$/i;
+
+/**
+ * Extract explicitly headed API operations from existing feature api-contract documents.
+ * Operation ranges stop at the next operation or a non-operation heading at the same or
+ * a shallower level. Fenced examples are never interpreted as headings.
+ *
+ * @param {import("./index.d.ts").SpecProject} project
+ * @returns {import("./index.d.ts").ApiOperation[]}
+ */
+export function extractApiOperations(project) {
+  const operations = [];
+
+  for (const feature of project?.features || []) {
+    for (const document of (feature.documents || []).filter(item => item.type === "api-contract")) {
+      const lines = splitLines(document.content);
+      const headings = [];
+      forEachOutsideCodeFence(document.content, (rawLine, lineNumber) => {
+        const line = lineForMatching(rawLine, lineNumber - 1);
+        const heading = line.match(/^ {0,3}(#{1,6})[\t ]+(.+?)[\t ]*$/);
+        if (!heading) return;
+        const text = heading[2].replace(/[\t ]+#+[\t ]*$/, "").trim();
+        const parsed = heading[1].length >= 2 ? text.match(API_METHOD_PATTERN) : null;
+        headings.push({
+          index: lineNumber - 1,
+          level: heading[1].length,
+          ...(parsed ? {
+            operation: {
+              method: parsed[1].toUpperCase(),
+              path: parsed[2],
+              title: (parsed[3] || "").trim()
+            }
+          } : {})
+        });
+      });
+
+      const addOperation = (heading, endIndexExclusive) => {
+        const sourceLine = heading.index + 1;
+        operations.push({
+          id: `${feature.slug}:${document.path}:${sourceLine}`,
+          feature: feature.name,
+          featureSlug: feature.slug,
+          method: heading.operation.method,
+          path: heading.operation.path,
+          title: heading.operation.title,
+          headingLevel: heading.level,
+          body: lines.slice(heading.index + 1, endIndexExclusive).join("\n"),
+          bodyStartLine: sourceLine + 1,
+          endLine: Math.max(sourceLine, endIndexExclusive),
+          source: sourceReference(document.path, sourceLine)
+        });
+      };
+
+      let activeOperation = null;
+      for (const heading of headings) {
+        if (activeOperation && (heading.operation || heading.level <= activeOperation.level)) {
+          addOperation(activeOperation, heading.index);
+          activeOperation = null;
+        }
+        if (heading.operation) activeOperation = heading;
+      }
+      if (activeOperation) addOperation(activeOperation, lines.length);
+    }
+  }
+
+  return operations;
+}
+
+/**
+ * Build the shared Spec Kit project model from decoded project-relative files.
+ * This function is deterministic and performs no filesystem, network, or DOM I/O.
+ *
+ * @param {{name: string, files: Array<{path: string, content: string, lastModified?: number}>}} input
+ */
+export function parseSpecKitProject({ name, files = [] }) {
+  const normalizedFiles = files.map(file => ({
+    path: normalizePath(file.path),
+    content: String(file.content ?? ""),
+    ...(Number.isFinite(file.lastModified) ? { lastModified: file.lastModified } : {})
+  }));
+
+  const groups = new Map();
+  for (const file of normalizedFiles) {
+    const location = recognizedFeatureDocument(file.path);
+    if (!location) continue;
+    if (!groups.has(location.slug)) groups.set(location.slug, []);
+    groups.get(location.slug).push({ ...file, type: location.type });
+  }
+
+  const features = [...groups.entries()].map(([slug, documents], index) => {
+    const docs = Object.fromEntries(documents.map(document => [document.type, document.content]));
+    const spec = documents.find(document => document.type === "spec")?.content || "";
+    const title = firstHeading(spec) || folderTitle(slug) || `Feature ${index + 1}`;
+    const modified = documents.reduce((latest, document) => Math.max(latest, document.lastModified || 0), 0);
+
+    const feature = {
+      id: slug.match(/^(\d+)/)?.[1] || String(index + 1).padStart(3, "0"),
+      slug,
+      name: title,
+      description: firstSummaryParagraph(spec),
+      ...(modified ? { lastModified: modified } : {}),
+      documents: documents.map(({ type, path, content, lastModified }) => ({
+        type,
+        path,
+        content,
+        ...(lastModified ? { lastModified } : {})
+      })),
+      docs,
+      requirements: [],
+      userStories: [],
+      tasks: []
+    };
+    const specDocument = feature.documents.find(document => document.type === "spec");
+    const taskDocument = feature.documents.find(document => document.type === "tasks");
+    if (specDocument) {
+      feature.requirements = parseRequirements(specDocument, feature);
+      feature.userStories = parseUserStories(specDocument, feature);
+    }
+    if (taskDocument) feature.tasks = parseTasks(taskDocument, feature);
+    const taskCount = feature.tasks.length;
+    feature.progress = taskCount
+      ? Math.round(feature.tasks.filter(task => task.completed).length / taskCount * 100)
+      : 0;
+    return feature;
+  });
+
+  const constitution = findConstitution(normalizedFiles);
+  const requirements = features.flatMap(feature => feature.requirements);
+  const userStories = features.flatMap(feature => feature.userStories);
+  const tasks = features.flatMap(feature => feature.tasks);
+  return {
+    name: String(name || "Local project"),
+    adapter: "spec-kit",
+    ...(constitution ? {
+      constitution: {
+        path: constitution.path,
+        content: constitution.content
+      }
+    } : {}),
+    features,
+    requirements,
+    userStories,
+    tasks
+  };
+}
