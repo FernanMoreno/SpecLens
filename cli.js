@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, realpathSync } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -265,7 +265,14 @@ export async function runCli(args = process.argv.slice(2), {
   }
 }
 
-const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+let isMain = false;
+if (process.argv[1]) {
+  try {
+    isMain = pathToFileURL(realpathSync(path.resolve(process.argv[1]))).href === import.meta.url;
+  } catch {
+    isMain = false;
+  }
+}
 if (isMain) {
   runCli().then(result => {
     if (result.exitCode !== 0) process.exitCode = result.exitCode;

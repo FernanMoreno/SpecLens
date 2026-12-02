@@ -14,16 +14,22 @@ Abre [http://localhost:4400](http://localhost:4400). El servidor solo escucha en
 
 ## CLI local
 
-Desde la carpeta del proyecto Spec Kit, puedes abrirlo directamente en SpecLens sin seleccionarlo en el navegador:
+SpecLens expone el comando `speclens`. Para instalarlo desde esta copia local, abre una terminal en la raíz del proyecto y ejecuta:
 
 ```powershell
-node C:\path\to\SpecLens\cli.js preview
+npm install --global .
+```
+
+Después, desde la carpeta del proyecto Spec Kit, inicia la vista previa con:
+
+```powershell
+speclens preview
 ```
 
 Sin subcomando también inicia la vista previa. Para seleccionar otra carpeta o un puerto disponible:
 
 ```powershell
-node C:\path\to\SpecLens\cli.js --project "C:\work\Northstar" --port 0
+speclens preview --project "C:\work\Northstar" --port 0
 ```
 
 La CLI solo lee la Constitución reconocida y los `spec.md`, `plan.md`, `tasks.md`, `research.md`, `data-model.md` y `api-contract.md` situados directamente en `specs/<feature>/`. Cuando Git está disponible, la vista previa y el build también capturan hasta 50 commits locales que cambiaron esos documentos. SpecLens no consulta remotos, no incluye cambios sin commit y no modifica archivos, índice ni referencias de Git. Si la carpeta no pertenece a un repositorio o Git no está disponible, el resto del lector funciona y **History** explica el estado. La carga de carpetas desde el navegador no puede leer el historial; usa el CLI para verlo.
@@ -31,12 +37,12 @@ La CLI solo lee la Constitución reconocida y los `spec.md`, `plan.md`, `tasks.m
 Para generar un portal estático en `speclens-site` dentro de la carpeta desde la que ejecutas el comando:
 
 ```powershell
-node C:\path\to\SpecLens\cli.js build --project "C:\work\Northstar"
+speclens build --project "C:\work\Northstar"
 ```
 
-Puedes elegir otra salida con `--out "C:\work\Northstar-site"`. El directorio debe ser nuevo o estar vacío; la CLI no sobrescribe contenido existente. El portal incluye los documentos reconocidos, el snapshot de historial Git disponible al construirlo y los recursos de SpecLens necesarios para servirlo como archivos estáticos. Los parches se comparan con el primer padre del commit; en un merge se usa su primer padre y en el commit inicial, una base vacía. Como este paquete todavía es privado, ejecútalo con `node cli.js`; `npx speclens` no está disponible.
+Puedes elegir otra salida con `--out "C:\work\Northstar-site"`. El directorio debe ser nuevo o estar vacío; la CLI no sobrescribe contenido existente. El portal incluye los documentos reconocidos, el snapshot de historial Git disponible al construirlo y los recursos de SpecLens necesarios para servirlo como archivos estáticos. Los parches se comparan con el primer padre del commit; en un merge se usa su primer padre y en el commit inicial, una base vacía. El paquete se puede instalar directamente desde esta carpeta; no hace falta publicarlo en npm.
 
-Consulta todos los argumentos con `node C:\path\to\SpecLens\cli.js --help` y la guía de uso en [quickstart.md](specs/011-cli-preview-export/quickstart.md).
+Consulta todos los argumentos con `speclens --help` y la versión instalada con `speclens --version`. La guía de uso está en [quickstart.md](specs/011-cli-preview-export/quickstart.md).
 
 ## Probar la experiencia
 

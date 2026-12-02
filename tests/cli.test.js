@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { embedProjectSnapshot, readProjectSnapshot, serializeProjectSnapshot } from "../project-data.js";
 import { buildStaticPortal, collectSpecKitFiles, parseCliArguments, runCli } from "../cli.js";
 import { createSpecLensServer } from "../server.mjs";
@@ -356,6 +357,22 @@ test("CLI help and version describe the supported commands and package", async (
   assert.match(stdout.value, /specs\/\<feature\>\//);
   assert.equal(versionResult.exitCode, 0);
   assert.match(stdout.value, /SpecLens v0\.1\.0/);
+});
+
+test("the package command starts when npm resolves its CLI entry through a directory link", async context => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "speclens cli link "));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const linkedPackage = path.join(directory, "speclens package");
+  await symlink(packageRoot, linkedPackage, process.platform === "win32" ? "junction" : "dir");
+
+  const output = execFileSync(process.execPath, [path.join(linkedPackage, "cli.js"), "--version"], {
+    cwd: directory,
+    encoding: "utf8",
+    windowsHide: true
+  });
+
+  assert.match(output, /^SpecLens v0\.1\.0\s*$/);
 });
 
 test("CLI returns actionable errors for invalid options and missing projects", async context => {

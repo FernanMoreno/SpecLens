@@ -2,12 +2,14 @@
 
 Prerequisites: Node.js 20 or later. Git is optional for the SpecLens reader but required to show repository history. The project is local; no remote connection is used.
 
+Install the local `speclens` package command once from the SpecLens repository root with `npm install --global .`; details are in the [CLI quickstart](../011-cli-preview-export/quickstart.md).
+
 ## Preview a project with history
 
 From a project directory, or from another directory with `--project`:
 
 ```powershell
-node C:\path\to\SpecLens\cli.js preview --project "C:\work\Northstar"
+speclens preview --project "C:\work\Northstar"
 ```
 
 Open the printed local URL and choose **History**. The timeline shows the newest 50 commits that change the recognized constitution or `spec.md`, `plan.md`, `tasks.md`, `research.md`, `data-model.md`, or `api-contract.md` directly under `specs/<feature>/`. Code-only commits do not appear. Use the feature and document filters, then select a row to inspect each document patch against the first parent. A merge uses its first parent; an initial commit uses an empty baseline.
@@ -15,7 +17,7 @@ Open the printed local URL and choose **History**. The timeline shows the newest
 ## Build a portable history portal
 
 ```powershell
-node C:\path\to\SpecLens\cli.js build --project "C:\work\Northstar" --out ".\northstar-site"
+speclens build --project "C:\work\Northstar" --out ".\northstar-site"
 ```
 
 Serve the output directory using any static web server. The History timeline and included patches are embedded in the snapshot and work without the original checkout or Git. The capture is bounded to the newest 50 matching revisions. As with other exports, the output directory must be new or empty.
