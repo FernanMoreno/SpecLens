@@ -17,6 +17,35 @@
 
 SpecLens convierte los artefactos Markdown de un proyecto Spec Kit en un espacio de lectura navegable. Cada dato importante conserva el enlace a su documento y línea de origen. Los archivos del proyecto siguen siendo la fuente de verdad.
 
+## Vista previa
+
+Capturas actuales de SpecLens con **Northstar Commerce**, el proyecto ficticio incluido para explorar la interfaz.
+
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="Overview de SpecLens con resumen del proyecto, funcionalidades, requisitos, historias y tareas" width="100%" />
+  <br />
+  <sub>Overview · especificaciones y progreso del proyecto de un vistazo</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/feature-reader.png" alt="Lector de especificaciones con historias de usuario, escenarios de aceptación e índice lateral" width="100%" />
+      <sub>Lector · historias, escenarios y requisitos enlazados a su fuente</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/traceability.png" alt="Mapa de trazabilidad que conecta historias de usuario, tareas y requisitos" width="100%" />
+      <sub>Trazabilidad · relaciones explícitas entre historias, tareas y requisitos</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/screenshots/diagrams.png" alt="Pestañas de diagramas Mermaid de secuencia, estado y entidades dentro de SpecLens" width="100%" />
+      <sub>Diagramas · varias vistas Mermaid con enlaces al documento de origen</sub>
+    </td>
+  </tr>
+</table>
+
 ## Inicio rápido
 
 Requisitos: Node.js 20 o posterior y pnpm.
