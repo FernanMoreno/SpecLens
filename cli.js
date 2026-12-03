@@ -8,6 +8,7 @@ import { parseSpecKitProject } from "./packages/core/index.js";
 import { embedProjectSnapshot, serializeProjectSnapshot } from "./project-data.js";
 import { collectSpecHistory } from "./git-history.js";
 import { listenSpecLensServer, STATIC_ASSET_PATHS } from "./server.mjs";
+import { listMermaidBrowserAssets, MERMAID_LICENSE_FILE, resolveMermaidBrowserAsset } from "./mermaid-assets.mjs";
 
 const packageRoot = path.dirname(fileURLToPath(import.meta.url));
 const helpText = `SpecLens — local visual reader for Spec Kit projects
@@ -15,18 +16,22 @@ const helpText = `SpecLens — local visual reader for Spec Kit projects
 Usage:
   speclens [preview] [--project <directory>] [--port <number>]
   speclens build [--project <directory>] [--out <directory>]
+  speclens agent setup [--project <directory>]
   speclens --help
   speclens --version
 
 Options:
-  --project <directory>  Project to read (default: current directory)
+  --project <directory>  Project to read or configure (default: current directory)
   --port <number>        Preview port (default: 4400; use 0 for an available port)
   --out <directory>      Static portal output (default: ./speclens-site)
   -h, --help             Show this help
   -v, --version          Print the package version
 
-Recognized files: .specify/memory/constitution.md and spec, plan, tasks,
-research, data-model, or api-contract Markdown files directly under specs/<feature>/.
+Recognized files: Spec Kit constitution and workflow YAML, feature Markdown
+artifacts, nested checklist Markdown, and Markdown/YAML/JSON/Proto contracts.
+Feature artifacts live under specs/<feature>/.
+
+agent setup installs the traceability and diagram-authoring skills for Claude Code.
 `;
 
 let cachedVersion;
@@ -37,8 +42,19 @@ const supportedDocuments = new Set([
   "tasks.md",
   "research.md",
   "data-model.md",
-  "api-contract.md"
+  "api-contract.md",
+  "quickstart.md"
 ]);
+
+const supportedContractExtensions = new Set([".md", ".yaml", ".yml", ".json", ".proto"]);
+
+function isSupportedNestedArtifact(relativePath) {
+  const normalized = relativePath.replace(/\\/g, "/");
+  const name = path.posix.basename(normalized).toLowerCase();
+  if (normalized.includes("/checklists/")) return name.endsWith(".md");
+  if (normalized.includes("/contracts/")) return supportedContractExtensions.has(path.posix.extname(name));
+  return normalized.startsWith(".specify/workflows/") && /^workflow\.ya?ml$/i.test(name);
+}
 
 async function inspectFile(projectRoot, relativePath) {
   const absolutePath = path.join(projectRoot, ...relativePath.split("/"));
@@ -74,6 +90,37 @@ async function listDirectory(directoryPath, description) {
   }
 }
 
+async function collectNestedArtifacts(projectRoot, relativeDirectory) {
+  const absoluteDirectory = path.join(projectRoot, ...relativeDirectory.split("/"));
+  let metadata;
+  try {
+    metadata = await lstat(absoluteDirectory);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw new Error(`Cannot inspect artifact directory "${relativeDirectory}": ${error.message}`, { cause: error });
+  }
+  if (!metadata.isDirectory() || metadata.isSymbolicLink()) return [];
+
+  const files = [];
+  async function visit(relativePath) {
+    const absolutePath = path.join(projectRoot, ...relativePath.split("/"));
+    const entries = await listDirectory(absolutePath, `artifact directory "${absolutePath}"`);
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const childPath = `${relativePath}/${entry.name}`;
+      if (entry.isDirectory()) {
+        await visit(childPath);
+      } else if (entry.isFile() && isSupportedNestedArtifact(childPath)) {
+        const file = await inspectFile(projectRoot, childPath);
+        if (file) files.push(file);
+      }
+    }
+  }
+
+  await visit(relativeDirectory);
+  return files;
+}
+
 export async function collectSpecKitFiles(projectDirectory = process.cwd()) {
   const projectRoot = path.resolve(projectDirectory);
   let projectMetadata;
@@ -102,7 +149,12 @@ export async function collectSpecKitFiles(projectDirectory = process.cwd()) {
       const file = await inspectFile(projectRoot, relativePath);
       if (file) files.push(file);
     }
+    for (const directoryName of ["checklists", "contracts"]) {
+      files.push(...await collectNestedArtifacts(projectRoot, `specs/${featureEntry.name}/${directoryName}`));
+    }
   }
+
+  files.push(...await collectNestedArtifacts(projectRoot, ".specify/workflows"));
 
   if (!files.length) {
     throw new Error(`No recognized Spec Kit documents were found in "${projectRoot}". Expected a constitution or supported Markdown files under specs/<feature>/.`);
@@ -124,7 +176,12 @@ export function parseCliArguments(args = [], workingDirectory = process.cwd()) {
 
   const parsedArgs = [...args];
   let command = "preview";
-  if (parsedArgs[0] === "preview" || parsedArgs[0] === "build") command = parsedArgs.shift();
+  if (parsedArgs[0] === "agent") {
+    parsedArgs.shift();
+    const action = parsedArgs.shift();
+    if (action !== "setup") throw new Error('Unknown agent command "' + (action || "") + '". Run "speclens agent setup".');
+    command = "agent-setup";
+  } else if (parsedArgs[0] === "preview" || parsedArgs[0] === "build") command = parsedArgs.shift();
   else if (parsedArgs[0] && !parsedArgs[0].startsWith("-")) {
     throw new Error(`Unknown command "${parsedArgs[0]}". Run speclens --help to see available commands.`);
   }
@@ -147,6 +204,10 @@ export function parseCliArguments(args = [], workingDirectory = process.cwd()) {
   }
 
   const projectPath = path.resolve(workingDirectory, values.get("--project") || ".");
+  if (command === "agent-setup") {
+    if (values.has("--port") || values.has("--out")) throw new Error("Options --port and --out are not available with agent setup.");
+    return { command, projectPath };
+  }
   if (command === "preview") {
     if (values.has("--out")) throw new Error("Option --out is only available with the build command.");
     const portText = values.get("--port") || "4400";
@@ -190,6 +251,13 @@ export async function buildStaticPortal(snapshot, outputDirectory) {
       await mkdir(path.dirname(destination), { recursive: true });
       await copyFile(source, destination, fsConstants.COPYFILE_EXCL);
     }
+    for (const assetPath of await listMermaidBrowserAssets()) {
+      const source = resolveMermaidBrowserAsset(assetPath);
+      const destination = path.join(outputPath, "vendor", "mermaid", assetPath);
+      await mkdir(path.dirname(destination), { recursive: true });
+      await copyFile(source, destination, fsConstants.COPYFILE_EXCL);
+    }
+    await copyFile(MERMAID_LICENSE_FILE, path.join(outputPath, "vendor", "mermaid", "LICENSE"), fsConstants.COPYFILE_EXCL);
     await writeFile(path.join(outputPath, "index.html"), indexHtml, { encoding: "utf8", flag: "wx" });
   } catch (error) {
     throw new Error(`Could not create static portal in "${outputPath}": ${error.message}`, { cause: error });
@@ -207,6 +275,104 @@ async function getPackageVersion() {
 
 function displayCount(count, singular, plural = `${singular}s`) {
   return `${count} ${count === 1 ? singular : plural}`;
+}
+
+async function ensureProjectDirectory(projectRoot, segments) {
+  let current = projectRoot;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    let metadata;
+    try {
+      metadata = await lstat(current);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      await mkdir(current);
+      metadata = await lstat(current);
+    }
+    if (metadata.isSymbolicLink() || !metadata.isDirectory()) {
+      throw new Error('Cannot install Claude Code setup through a non-directory or symbolic link: "' + path.relative(projectRoot, current) + '".');
+    }
+  }
+  return current;
+}
+
+async function readOptionalRegularFile(filename, projectRoot) {
+  let metadata;
+  try {
+    metadata = await lstat(filename);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  if (metadata.isSymbolicLink() || !metadata.isFile()) {
+    throw new Error('Cannot install Claude Code setup over a non-file or symbolic link: "' + path.relative(projectRoot, filename) + '".');
+  }
+  return readFile(filename, "utf8");
+}
+
+async function installAgentSetup(projectDirectory) {
+  const projectRoot = path.resolve(projectDirectory);
+  const projectMetadata = await stat(projectRoot);
+  if (!projectMetadata.isDirectory()) throw new Error('Project path is not a directory: "' + projectRoot + '".');
+
+  const claudeDirectory = await ensureProjectDirectory(projectRoot, [".claude"]);
+  const skills = [
+    {
+      slug: "speckit-traceability",
+      heading: "# Spec Kit traceability",
+      instruction: "Apply this workflow before creating or editing Spec Kit feature documents, especially spec.md and tasks.md."
+    },
+    {
+      slug: "speclens-diagrams",
+      heading: "# SpecLens diagrams",
+      instruction: "Use this workflow when documenting a system with Mermaid diagrams for SpecLens."
+    }
+  ];
+  const installations = [];
+  for (const skill of skills) {
+    const skillSource = path.join(packageRoot, ".agents", "skills", skill.slug, "SKILL.md");
+    const skillContent = await readFile(skillSource, "utf8");
+    const skillDirectory = await ensureProjectDirectory(projectRoot, [".claude", "skills", skill.slug]);
+    const skillPath = path.join(skillDirectory, "SKILL.md");
+    const existingSkill = await readOptionalRegularFile(skillPath, projectRoot);
+    if (existingSkill !== null && existingSkill !== skillContent) {
+      throw new Error('A different skill already exists at "' + path.relative(projectRoot, skillPath) + '". It was preserved; review or move it before running setup again.');
+    }
+    installations.push({
+      ...skill,
+      skillPath,
+      skillContent,
+      existingSkill,
+      importLine: `@skills/${skill.slug}/SKILL.md`
+    });
+  }
+  const instructionsPath = path.join(claudeDirectory, "CLAUDE.md");
+  const existingInstructions = await readOptionalRegularFile(instructionsPath, projectRoot);
+  let nextInstructions = existingInstructions || "";
+  for (const skill of installations) {
+    if (nextInstructions.includes(skill.importLine)) continue;
+    const separator = !nextInstructions ? "" : nextInstructions.endsWith("\n\n") ? "" : nextInstructions.endsWith("\n") ? "\n" : "\n\n";
+    nextInstructions += `${separator}${skill.heading}\n${skill.importLine}\n${skill.instruction}\n`;
+  }
+
+  const skillChanged = installations.some(skill => skill.existingSkill === null);
+  const instructionsChanged = existingInstructions !== nextInstructions;
+  for (const skill of installations) {
+    if (skill.existingSkill === null) await writeFile(skill.skillPath, skill.skillContent, { encoding: "utf8", flag: "wx" });
+  }
+  if (instructionsChanged) {
+    await writeFile(instructionsPath, nextInstructions, { encoding: "utf8", flag: existingInstructions === null ? "wx" : "w" });
+  }
+
+  const skillPaths = installations.map(skill => path.relative(projectRoot, skill.skillPath).replace(/\\/g, "/"));
+  return {
+    skillPath: skillPaths[0],
+    skillPaths,
+    skills: installations.map((skill, index) => ({ path: skillPaths[index], changed: skill.existingSkill === null })),
+    instructionsPath: path.relative(projectRoot, instructionsPath).replace(/\\/g, "/"),
+    skillChanged,
+    instructionsChanged
+  };
 }
 
 export async function runCli(args = process.argv.slice(2), {
@@ -232,6 +398,15 @@ export async function runCli(args = process.argv.slice(2), {
       stdout.write(`SpecLens v${version}\n`);
       return { exitCode: 0 };
     }
+    if (options.command === "agent-setup") {
+      const setup = await installAgentSetup(options.projectPath);
+      for (const skill of setup.skills) {
+        stdout.write((skill.changed ? "✓ Installed " : "✓ Already installed: ") + skill.path + "\n");
+      }
+      stdout.write((setup.instructionsChanged ? "✓ Updated " : "✓ Already configured: ") + setup.instructionsPath + "\n");
+      stdout.write("Open Claude Code in this project to load the SpecLens skills.\n");
+      return { exitCode: 0, setup };
+    }
     if (options.command === "build") {
       const snapshot = await collectSpecKitFiles(options.projectPath);
       snapshot.history = await collectSpecHistory(options.projectPath);
@@ -244,7 +419,7 @@ export async function runCli(args = process.argv.slice(2), {
     const snapshot = await collectSpecKitFiles(options.projectPath);
     snapshot.history = await collectSpecHistory(options.projectPath);
     const project = parseSpecKitProject(snapshot);
-    const server = await listenSpecLensServer({ root: packageRoot, snapshot, port: options.port, host: "127.0.0.1" });
+    const server = await listenSpecLensServer({ root: packageRoot, projectRoot: options.projectPath, snapshot, port: options.port, host: "127.0.0.1" });
     const actualPort = server.address().port;
     const url = `http://127.0.0.1:${actualPort}`;
     stdout.write(`SpecLens v${version}\n`);

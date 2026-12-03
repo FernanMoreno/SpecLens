@@ -1,7 +1,7 @@
 export const PROJECT_SNAPSHOT_ELEMENT_ID = "speclens-project-snapshot";
 
 const SNAPSHOT_MARKER = "<!-- SPECLENS_PROJECT_SNAPSHOT -->";
-const supportedPathPattern = /^(?:\.specify\/memory\/constitution\.md|constitution\.md|specs\/[^/]+\/(?:spec|plan|tasks|research|data-model|api-contract)\.md)$/i;
+const supportedPathPattern = /^(?:\.specify\/memory\/constitution\.md|constitution\.md|\.specify\/workflows\/(?:[^/]+\/)*workflow\.ya?ml|specs\/[^/]+\/(?:spec|plan|tasks|research|data-model|api-contract|quickstart)\.md|specs\/[^/]+\/checklists\/(?:[^/]+\/)*[^/]+\.md|specs\/[^/]+\/contracts\/(?:[^/]+\/)*[^/]+\.(?:md|yaml|yml|json|proto))$/i;
 
 export function isRecognizedSpecKitPath(filePath) {
   if (typeof filePath !== "string" || !filePath || filePath.includes("\\") || filePath.startsWith("/")) return false;

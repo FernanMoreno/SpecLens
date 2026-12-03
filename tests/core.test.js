@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as core from "../packages/core/index.js";
-import { extractDataModelDiagrams, extractTraceabilityLinks, parseSpecKitProject, validateSpecKitProject } from "../packages/core/index.js";
+import { extractDataModelDiagrams, extractMermaidDiagrams, extractTraceabilityLinks, parseSpecKitProject, validateSpecKitProject } from "../packages/core/index.js";
 import { checkoutSpec, specKitProjectFiles } from "./fixtures/spec-kit-project.js";
 
 test("builds a project model with constitution, feature metadata, and raw documents", () => {
@@ -26,6 +26,77 @@ test("builds a project model with constitution, feature metadata, and raw docume
   ]);
   assert.equal(project.features[1].name, "Draft");
   assert.deepEqual(project.features[1].requirements, []);
+});
+
+test("parses checklists, quickstarts, nested contracts, and workflow evidence without inventing command results", () => {
+  const project = parseSpecKitProject({
+    name: "Coverage fixture",
+    files: [
+      { path: ".specify/memory/constitution.md", content: "# Principles" },
+      { path: "specs/001-checkout/spec.md", content: "# Checkout\n\n### User Story 1 - Buy (Priority: P1)\n\nA story." },
+      { path: "specs/001-checkout/plan.md", content: "# Plan" },
+      { path: "specs/001-checkout/tasks.md", content: "# Tasks\n\n- [x] Implement the reader\n- [ ] Add the filters" },
+      { path: "specs/001-checkout/api-contract.md", content: "# Legacy API\n\n## GET /legacy\n\nReturns the legacy resource." },
+      { path: "specs/001-checkout/quickstart.md", content: "# Quickstart" },
+      { path: "specs/001-checkout/contracts/api/openapi.yaml", content: "openapi: 3.1.0\npaths: {}" },
+      { path: "specs/001-checkout/contracts/schema.json", content: "{\"type\":\"object\"}" },
+      { path: "specs/001-checkout/checklists/requirements.md", content: "# Requirements\n\n## Quality\n- [x] Clear scope\n- [ ] Tested behavior\n\n```md\n- [ ] Example only\n```" },
+      { path: "specs/001-checkout/checklists/api/review.md", content: "# API Review\n\n- [X] Auth documented" },
+      { path: ".specify/workflows/speckit/workflow.yml", content: "workflow:\n  name: Local cycle\nsteps:\n  - id: specify\n    command: speckit.specify\n  - id: review-spec\n    type: gate\n    verdict_input: review_spec\n    message: Review the spec" }
+    ]
+  });
+
+  const feature = project.features[0];
+  assert.equal(feature.docs.quickstart, "# Quickstart");
+  assert.equal(feature.docs["api-contract"], "# Legacy API\n\n## GET /legacy\n\nReturns the legacy resource.");
+  assert.deepEqual(core.extractApiOperations(project).filter(operation => operation.featureSlug === feature.slug).map(operation => [operation.method, operation.path]), [["GET", "/legacy"]]);
+  assert.deepEqual(feature.contracts.map(file => [file.path, file.format]), [
+    ["specs/001-checkout/contracts/api/openapi.yaml", "yaml"],
+    ["specs/001-checkout/contracts/schema.json", "json"]
+  ]);
+  assert.deepEqual(feature.checklists.map(list => [list.kind, list.total, list.checked, list.unchecked, list.gate]), [
+    ["builtin", 2, 1, 1, "open"],
+    ["custom", 1, 1, 0, "passed"]
+  ]);
+  assert.deepEqual(feature.checklists[0].items.map(item => [item.text, item.checked, item.section, item.source.line]), [
+    ["Clear scope", true, "Quality", 4],
+    ["Tested behavior", false, "Quality", 5]
+  ]);
+  assert.deepEqual(project.workflowStages.map(stage => stage.id), [
+    "constitution", "specify", "clarify", "plan", "checklist", "tasks", "analyze", "implement", "converge"
+  ]);
+  assert.equal(project.workflowStages.find(stage => stage.id === "checklist").state, "open");
+  assert.equal(project.workflowStages.find(stage => stage.id === "implement").state, "progress");
+  assert.equal(project.workflowStages.find(stage => stage.id === "analyze").state, "unrecorded");
+  assert.equal(project.workflowStages.find(stage => stage.id === "converge").state, "unrecorded");
+  assert.equal(project.configuredWorkflows.length, 1);
+  assert.deepEqual(project.configuredWorkflows[0].steps.map(step => [step.id, step.kind, step.outcome]), [
+    ["specify", "command", "unrecorded"],
+    ["review-spec", "gate", "unrecorded"]
+  ]);
+  assert.deepEqual(project.configuredWorkflows[0].steps[1].source, {
+    path: ".specify/workflows/speckit/workflow.yml",
+    line: 6
+  });
+});
+
+test("marks missing and empty checklist evidence as not evaluated", () => {
+  const project = parseSpecKitProject({
+    name: "No checklist",
+    files: [
+      { path: "specs/001-empty/spec.md", content: "# Empty" },
+      { path: "specs/001-empty/checklists/empty.md", content: "# Empty checklist\n\nNo items." },
+      { path: "specs/001-empty/checklists/nested/requirements.md", content: "# Nested checklist\n\n- [x] Reviewed" }
+    ]
+  });
+
+  assert.equal(project.features[0].checklists[0].gate, "not-evaluated");
+  assert.equal(project.features[0].checklists.find(item => item.path.endsWith("nested/requirements.md")).kind, "custom");
+  assert.equal(project.workflowStages.find(stage => stage.id === "checklist").state, "not-evaluated");
+  const missing = parseSpecKitProject({ name: "Missing", files: [
+    { path: "specs/002-missing/spec.md", content: "# Missing" }
+  ] });
+  assert.equal(missing.workflowStages.find(stage => stage.id === "checklist").state, "not-evaluated");
 });
 
 test("returns empty semantic collections for a project with no recognized files", () => {
@@ -752,4 +823,46 @@ test("parses explicit task phase, story, ID, parallel marker, section, and sourc
   assert.equal(tasks[2].sectionTitle, "Implementation");
   assert.equal(tasks[3].phaseNumber, undefined);
   assert.equal(tasks[3].phaseStoryNumber, undefined);
+});
+
+test("extracts multiple Mermaid blocks across feature Markdown with exact source lines", () => {
+  const project = parseSpecKitProject({
+    name: "Shop",
+    files: [
+      {
+        path: "specs/001-checkout/spec.md",
+        content: [
+          "# Checkout",
+          "## Process flow",
+          "~~~Mermaid",
+          "flowchart LR",
+          "  Cart --> Paid",
+          "~~~",
+          "## Payment sequence",
+          "```mermaid",
+          "sequenceDiagram",
+          "  Client->>API: Pay",
+          "```",
+          "```text",
+          "pie",
+          "  Test : 1",
+          "```"
+        ].join("\n")
+      },
+      {
+        path: "specs/001-checkout/plan.md",
+        content: "# Checkout plan\n\n## Delivery timeline\n\n```mermaid\ngantt\n  title Delivery\n````"
+      }
+    ]
+  });
+
+  assert.deepEqual(extractMermaidDiagrams(project).map(diagram => ({
+    title: diagram.title,
+    kind: diagram.kind,
+    source: diagram.source
+  })), [
+    { title: "Process flow", kind: "flowchart", source: { path: "specs/001-checkout/spec.md", line: 4 } },
+    { title: "Payment sequence", kind: "sequence", source: { path: "specs/001-checkout/spec.md", line: 9 } },
+    { title: "Delivery timeline", kind: "gantt", source: { path: "specs/001-checkout/plan.md", line: 6 } }
+  ]);
 });

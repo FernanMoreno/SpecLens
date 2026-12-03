@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { embedProjectSnapshot, readProjectSnapshot, serializeProjectSnapshot } from "../project-data.js";
+import { embedProjectSnapshot, isRecognizedSpecKitPath, readProjectSnapshot, serializeProjectSnapshot } from "../project-data.js";
 import { buildStaticPortal, collectSpecKitFiles, parseCliArguments, runCli } from "../cli.js";
 import { createSpecLensServer } from "../server.mjs";
 
@@ -149,12 +149,55 @@ test("collects only recognized Spec Kit documents in stable project-relative ord
   assert.deepEqual(snapshot.files.map(file => file.path), [
     ".specify/memory/constitution.md",
     "specs/002-payments/api-contract.md",
+    "specs/002-payments/contracts/api-contract.md",
     "specs/002-payments/spec.md",
     "specs/002-payments/tasks.md"
   ]);
   assert.equal(snapshot.files.find(file => file.path.endsWith("spec.md")).content, "# Payments");
   assert.ok(snapshot.files.every(file => Number.isFinite(file.lastModified) && file.lastModified >= 0));
-  assert.doesNotMatch(JSON.stringify(snapshot), /UNRELATED_SECRET|Unrecognized companion note|Unrelated repository documentation|Nested file/);
+  assert.match(JSON.stringify(snapshot), /Nested file/);
+  assert.doesNotMatch(JSON.stringify(snapshot), /UNRELATED_SECRET|Unrecognized companion note|Unrelated repository documentation/);
+});
+
+test("collects nested checklist, contract, quickstart, and configured workflow artifacts safely", async context => {
+  const root = await createTempProject(context);
+  await writeFixtureFile(root, "specs/003-orders/spec.md", "# Orders");
+  await writeFixtureFile(root, "specs/003-orders/quickstart.md", "# Start here");
+  await writeFixtureFile(root, "specs/003-orders/checklists/requirements.md", "# Quality");
+  await writeFixtureFile(root, "specs/003-orders/checklists/review/api.md", "# API review");
+  await writeFixtureFile(root, "specs/003-orders/contracts/openapi.yaml", "openapi: 3.1.0");
+  await writeFixtureFile(root, "specs/003-orders/contracts/proto/order.proto", "syntax = \"proto3\";");
+  await writeFixtureFile(root, "outside/linked-target/hidden.yaml", "must not be followed");
+  try {
+    await symlink(
+      path.join(root, "outside/linked-target"),
+      path.join(root, "specs/003-orders/contracts/linked-directory"),
+      process.platform === "win32" ? "junction" : "dir"
+    );
+  } catch (error) {
+    if (!new Set(["EPERM", "EACCES", "ENOTSUP"]).has(error.code)) throw error;
+  }
+  await writeFixtureFile(root, "specs/003-orders/contracts/ignored.xml", "<secret />");
+  await writeFixtureFile(root, ".specify/workflows/speckit/workflow.yml", "steps:\n  - id: review-spec\n    type: gate");
+  await writeFixtureFile(root, ".specify/workflows/readme.txt", "not workflow config");
+  await writeFixtureFile(root, "specs/003-orders/contracts/README.md", "outside extension example");
+
+  const snapshot = await collectSpecKitFiles(root);
+
+  assert.deepEqual(snapshot.files.map(file => file.path), [
+    ".specify/workflows/speckit/workflow.yml",
+    "specs/003-orders/checklists/requirements.md",
+    "specs/003-orders/checklists/review/api.md",
+    "specs/003-orders/contracts/README.md",
+    "specs/003-orders/contracts/openapi.yaml",
+    "specs/003-orders/contracts/proto/order.proto",
+    "specs/003-orders/quickstart.md",
+    "specs/003-orders/spec.md"
+  ]);
+  assert.equal(isRecognizedSpecKitPath("specs/003-orders/contracts/nested/openapi.json"), true);
+  assert.equal(isRecognizedSpecKitPath("specs/003-orders/contracts/nested/openapi.xml"), false);
+  assert.equal(isRecognizedSpecKitPath(".specify/workflows/speckit/workflow.yml"), true);
+  assert.equal(isRecognizedSpecKitPath(".specify/workflows/../../secret.yml"), false);
 });
 
 test("collects a constitution-only project and ignores non-Markdown siblings", async context => {
@@ -208,6 +251,69 @@ test("defaults to preview and resolves the selected project and port", () => {
     projectPath: process.cwd(),
     port: 0
   });
+});
+
+test("agent setup installs traceability and diagram skills with Claude instructions idempotently", async context => {
+  const project = await createTempProject(context);
+  const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const skillPath = path.join(project, ".claude", "skills", "speckit-traceability", "SKILL.md");
+  const diagramSkillPath = path.join(project, ".claude", "skills", "speclens-diagrams", "SKILL.md");
+  const instructionsPath = path.join(project, ".claude", "CLAUDE.md");
+  const originalInstructions = "# Project instructions\n\nUse the existing conventions.\n";
+  await writeFixtureFile(project, ".claude/CLAUDE.md", originalInstructions);
+
+  assert.deepEqual(parseCliArguments(["agent", "setup", "--project", project], process.cwd()), {
+    command: "agent-setup",
+    projectPath: project
+  });
+  assert.throws(() => parseCliArguments(["agent", "setup", "--port", "4400"], process.cwd()), /not available with agent setup/i);
+
+  const stdout = { value: "", write(value) { this.value += value; } };
+  const stderr = { value: "", write(value) { this.value += value; } };
+  const first = await runCli(["agent", "setup", "--project", project], { stdout, stderr });
+  const installedSkill = await readFile(skillPath, "utf8");
+  const installedDiagramSkill = await readFile(diagramSkillPath, "utf8");
+  const expectedSkill = await readFile(path.join(packageRoot, ".agents", "skills", "speckit-traceability", "SKILL.md"), "utf8");
+  const expectedDiagramSkill = await readFile(path.join(packageRoot, ".agents", "skills", "speclens-diagrams", "SKILL.md"), "utf8");
+  const installedInstructions = await readFile(instructionsPath, "utf8");
+
+  assert.equal(first.exitCode, 0, stderr.value);
+  assert.equal(first.setup.skillChanged, true);
+  assert.equal(first.setup.instructionsChanged, true);
+  assert.equal(installedSkill, expectedSkill);
+  assert.equal(installedDiagramSkill, expectedDiagramSkill);
+  assert.ok(installedInstructions.startsWith(originalInstructions));
+  assert.match(installedInstructions, /@skills\/speckit-traceability\/SKILL\.md/);
+  assert.match(installedInstructions, /@skills\/speclens-diagrams\/SKILL\.md/);
+  assert.match(stdout.value, /Open Claude Code in this project/);
+
+  stdout.value = "";
+  stderr.value = "";
+  const second = await runCli(["agent", "setup", "--project", project], { stdout, stderr });
+  const repeatedInstructions = await readFile(instructionsPath, "utf8");
+  assert.equal(second.exitCode, 0, stderr.value);
+  assert.equal(second.setup.skillChanged, false);
+  assert.equal(second.setup.instructionsChanged, false);
+  assert.equal(repeatedInstructions, installedInstructions);
+  assert.equal((repeatedInstructions.match(/@skills\/speckit-traceability\/SKILL\.md/g) || []).length, 1);
+  assert.equal((repeatedInstructions.match(/@skills\/speclens-diagrams\/SKILL\.md/g) || []).length, 1);
+});
+
+test("agent setup preserves a conflicting skill and does not add a partial import", async context => {
+  const project = await createTempProject(context);
+  const conflictingSkill = "# A project-owned traceability skill\n";
+  const originalInstructions = "# Project instructions\n";
+  await writeFixtureFile(project, ".claude/skills/speckit-traceability/SKILL.md", conflictingSkill);
+  await writeFixtureFile(project, ".claude/CLAUDE.md", originalInstructions);
+  const stdout = { value: "", write(value) { this.value += value; } };
+  const stderr = { value: "", write(value) { this.value += value; } };
+
+  const result = await runCli(["agent", "setup", "--project", project], { stdout, stderr });
+
+  assert.equal(result.exitCode, 1);
+  assert.match(stderr.value, /different skill already exists/i);
+  assert.equal(await readFile(path.join(project, ".claude/skills/speckit-traceability/SKILL.md"), "utf8"), conflictingSkill);
+  assert.equal(await readFile(path.join(project, ".claude/CLAUDE.md"), "utf8"), originalInstructions);
 });
 
 test("CLI preview prints a local URL and serves the selected project", async context => {

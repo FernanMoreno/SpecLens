@@ -1,4 +1,4 @@
-export type DocumentType = "spec" | "plan" | "tasks" | "research" | "data-model" | "api-contract";
+export type DocumentType = "spec" | "plan" | "tasks" | "research" | "data-model" | "api-contract" | "quickstart" | "checklist" | "contract";
 
 export interface SourceReference {
   /** Repository-relative source path. */
@@ -81,6 +81,71 @@ export interface Document {
   /** Original decoded Markdown string; never normalized by the parser. */
   content: string;
   lastModified?: number;
+}
+
+export interface ChecklistItem {
+  text: string;
+  checked: boolean;
+  section?: string;
+  source: SourceReference;
+}
+
+export interface Clarification {
+  question: string;
+  answer: string;
+  session?: string;
+  feature: string;
+  featureSlug: string;
+  source: SourceReference;
+}
+
+export interface Checklist {
+  feature: string;
+  featureSlug: string;
+  kind: "builtin" | "custom";
+  path: string;
+  title: string;
+  total: number;
+  checked: number;
+  unchecked: number;
+  gate: "passed" | "open" | "not-evaluated";
+  items: ChecklistItem[];
+}
+
+export interface ContractArtifact {
+  feature: string;
+  featureSlug: string;
+  path: string;
+  format: "markdown" | "yaml" | "json" | "protobuf" | "text";
+  content: string;
+  source: SourceReference;
+}
+
+export interface WorkflowStage {
+  id: string;
+  label: string;
+  kind: "artifact" | "gate" | "command";
+  state: "present" | "open" | "not-found" | "not-evaluated" | "unrecorded" | "progress";
+  detail: string;
+  /** Source artifact or response expected from the stage; this is not execution evidence. */
+  expected?: string;
+  sources: SourceReference[];
+}
+
+export interface ConfiguredWorkflowStep {
+  id: string;
+  kind: "command" | "gate";
+  command?: string;
+  verdictInput?: string;
+  message?: string;
+  outcome: "unrecorded";
+  source: SourceReference;
+}
+
+export interface ConfiguredWorkflow {
+  name: string;
+  path: string;
+  steps: ConfiguredWorkflowStep[];
 }
 
 export interface ConstitutionDocument {
@@ -203,6 +268,20 @@ export interface DataModelDiagram {
   relationships: ModelRelationship[];
 }
 
+export interface MermaidDiagram {
+  /** Stable key derived from the feature, document path, and source line. */
+  id: string;
+  /** Nearest Markdown heading above the fenced diagram, when present. */
+  title: string;
+  kind: string;
+  kindLabel: string;
+  feature: string;
+  featureSlug: string;
+  source: SourceReference;
+  /** Mermaid source exactly as authored inside the fenced block. */
+  code: string;
+}
+
 export interface Feature {
   id: string;
   slug: string;
@@ -215,7 +294,10 @@ export interface Feature {
   docs: Partial<Record<DocumentType, string>>;
   requirements: Requirement[];
   userStories: UserStory[];
+  clarifications: Clarification[];
   tasks: Task[];
+  checklists: Checklist[];
+  contracts: ContractArtifact[];
 }
 
 export interface SpecProject {
@@ -225,7 +307,11 @@ export interface SpecProject {
   features: Feature[];
   requirements: Requirement[];
   userStories: UserStory[];
+  clarifications: Clarification[];
   tasks: Task[];
+  checklists: Checklist[];
+  workflowStages: WorkflowStage[];
+  configuredWorkflows: ConfiguredWorkflow[];
 }
 
 export interface ParseSpecKitProjectInput {
@@ -250,6 +336,9 @@ export function extractTraceabilityLinks(project: SpecProject): TraceabilityLink
 
 /** Extract supported Mermaid ER diagram blocks from feature-local data-model documents. */
 export function extractDataModelDiagrams(project: SpecProject): DataModelDiagram[];
+
+/** Extract authored Mermaid diagram blocks from every feature document. */
+export function extractMermaidDiagrams(project: SpecProject): MermaidDiagram[];
 
 /** Extract explicitly headed API operations from feature-local api-contract documents. */
 export function extractApiOperations(project: SpecProject): ApiOperation[];

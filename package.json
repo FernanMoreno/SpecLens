@@ -11,6 +11,7 @@
   },
   "files": [
     "app.js",
+    "speclens-mark.svg",
     "index.html",
     "styles.css",
     "sample-data.js",
@@ -18,7 +19,11 @@
     "git-history.js",
     "server.mjs",
     "cli.js",
+    "mermaid-assets.mjs",
     "packages/core/index.js",
+    "packages/core/index.d.ts",
+    ".agents/skills/speckit-traceability/SKILL.md",
+    ".agents/skills/speclens-diagrams/SKILL.md",
     "README.md"
   ],
   "scripts": {
@@ -26,5 +31,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "mermaid": "11.17.2"
   }
 }

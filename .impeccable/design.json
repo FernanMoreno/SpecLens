@@ -1,0 +1,406 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T09:32:38Z",
+  "title": "Design System: SpecLens",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Field Guide Blue",
+        "canonical": "#3d73a8",
+        "tonalRamp": [
+          "#0b151e",
+          "#152739",
+          "#1f3a54",
+          "#284c6f",
+          "#325e8a",
+          "#3d73a8",
+          "#9ab6d2",
+          "#dce6ef"
+        ]
+      },
+      "primary-deep": {
+        "role": "primary",
+        "displayName": "Deep Field Blue",
+        "canonical": "#23577d",
+        "tonalRamp": [
+          "#061017",
+          "#0c1e2b",
+          "#122c3f",
+          "#173953",
+          "#1d4767",
+          "#23577d",
+          "#8da8bb",
+          "#d7e1e8"
+        ]
+      },
+      "caution": {
+        "role": "secondary",
+        "displayName": "Source Amber",
+        "canonical": "#a76d2d",
+        "tonalRamp": [
+          "#1e1408",
+          "#39250f",
+          "#543717",
+          "#6e481e",
+          "#895925",
+          "#a76d2d",
+          "#d1b392",
+          "#efe5d9"
+        ]
+      },
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "Mineral Canvas",
+        "canonical": "#f3f6f7",
+        "tonalRamp": [
+          "#2c2c2c",
+          "#535454",
+          "#7a7b7c",
+          "#a0a2a3",
+          "#c7cacb",
+          "#f3f6f7",
+          "#f9fafb",
+          "#fdfdfe"
+        ]
+      },
+      "neutral-surface": {
+        "role": "neutral",
+        "displayName": "Paper Surface",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#2e2e2e",
+          "#575757",
+          "#808080",
+          "#a8a8a8",
+          "#d1d1d1",
+          "#ffffff",
+          "#ffffff",
+          "#ffffff"
+        ]
+      },
+      "neutral-ink": {
+        "role": "neutral",
+        "displayName": "Deep Blue Ink",
+        "canonical": "#1e3442",
+        "tonalRamp": [
+          "#05090c",
+          "#0a1216",
+          "#0f1a21",
+          "#14222c",
+          "#192b36",
+          "#1e3442",
+          "#8a959d",
+          "#d7dadd"
+        ]
+      },
+      "neutral-muted": {
+        "role": "neutral",
+        "displayName": "Slate Text",
+        "canonical": "#526977",
+        "tonalRamp": [
+          "#0f1315",
+          "#1c2428",
+          "#29353c",
+          "#36454f",
+          "#435662",
+          "#526977",
+          "#a5b1b8",
+          "#e0e4e7"
+        ]
+      },
+      "neutral-border": {
+        "role": "neutral",
+        "displayName": "Quiet Border",
+        "canonical": "#dce5e9",
+        "tonalRamp": [
+          "#28292a",
+          "#4b4e4f",
+          "#6e7375",
+          "#91979a",
+          "#b4bcbf",
+          "#dce5e9",
+          "#edf1f4",
+          "#f9fafb"
+        ]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Project Rail",
+        "canonical": "#192d39",
+        "tonalRamp": [
+          "#05080a",
+          "#090f13",
+          "#0d171d",
+          "#111e26",
+          "#15252f",
+          "#192d39",
+          "#879298",
+          "#d6d9db"
+        ]
+      },
+      "sidebar-active": {
+        "role": "primary",
+        "displayName": "Active Rail Blue",
+        "canonical": "#2a4b60",
+        "tonalRamp": [
+          "#080e11",
+          "#0e1a21",
+          "#152630",
+          "#1c323f",
+          "#223d4f",
+          "#2a4b60",
+          "#90a1ac",
+          "#d9dfe2"
+        ]
+      },
+      "dark-canvas": {
+        "role": "neutral",
+        "displayName": "Dark Mineral Canvas",
+        "canonical": "#142630",
+        "tonalRamp": [
+          "#040709",
+          "#070d10",
+          "#0a1318",
+          "#0d1920",
+          "#101f27",
+          "#142630",
+          "#858e93",
+          "#d5d8da"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Dark Reading Surface",
+        "canonical": "#1c303b",
+        "tonalRamp": [
+          "#05090b",
+          "#0a1014",
+          "#0e181e",
+          "#122027",
+          "#172730",
+          "#1c303b",
+          "#899399",
+          "#d6dadc"
+        ]
+      },
+      "dark-ink": {
+        "role": "neutral",
+        "displayName": "Pale Blue Ink",
+        "canonical": "#e2ebef",
+        "tonalRamp": [
+          "#292a2b",
+          "#4d5051",
+          "#717678",
+          "#959b9e",
+          "#b9c1c4",
+          "#e2ebef",
+          "#f0f5f7",
+          "#fafbfc"
+        ]
+      },
+      "dark-accent": {
+        "role": "primary",
+        "displayName": "Dark Mode Blue",
+        "canonical": "#89b4d8",
+        "tonalRamp": [
+          "#192027",
+          "#2f3d49",
+          "#455a6c",
+          "#5a778f",
+          "#7094b1",
+          "#89b4d8",
+          "#c2d8eb",
+          "#eaf2f8"
+        ]
+      },
+      "dark-border": {
+        "role": "neutral",
+        "displayName": "Dark Border",
+        "canonical": "#344a56",
+        "tonalRamp": [
+          "#090d0f",
+          "#12191d",
+          "#1a252b",
+          "#223139",
+          "#2b3d47",
+          "#344a56",
+          "#95a1a7",
+          "#dadee1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Manrope Display",
+        "purpose": "Page titles and compact section titles."
+      },
+      "body": {
+        "displayName": "DM Sans",
+        "purpose": "Navigation, interface copy, and source reading."
+      },
+      "reading": {
+        "displayName": "DM Sans Reading",
+        "purpose": "Long Markdown content."
+      },
+      "code": {
+        "displayName": "Source Mono",
+        "purpose": "Paths, identifiers, line numbers, and code."
+      }
+    },
+    "shadows": [
+      {
+        "name": "quiet-surface",
+        "value": "0 1px 2px rgba(24, 47, 60, .04), 0 8px 22px rgba(24, 47, 60, .045)",
+        "purpose": "Separate overview and index surfaces from the mineral canvas."
+      },
+      {
+        "name": "raised-hover",
+        "value": "0 5px 16px rgba(34, 69, 45, .08)",
+        "purpose": "Give actionable feature rows a restrained hover lift."
+      }
+    ],
+    "motion": [
+      {
+        "name": "quiet-control",
+        "value": "160ms ease",
+        "purpose": "Color and border response for buttons and index rows."
+      },
+      {
+        "name": "press",
+        "value": "120ms ease",
+        "purpose": "Short one-pixel press response for actions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "700px"
+      },
+      {
+        "name": "narrow",
+        "value": "420px"
+      },
+      {
+        "name": "small-narrow",
+        "value": "360px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Save or commit the primary action in the current view.",
+      "html": "<button class=\"ds-button-primary\">Save changes</button>",
+      "css": ".ds-button-primary{min-height:42px;padding:0 15px;border:1px solid var(--accent);border-radius:var(--radius-control);background:var(--accent);color:#fff;font:650 14px/1.4 var(--font-body);cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .12s ease}.ds-button-primary:hover{border-color:var(--accent-deep);background:var(--accent-deep)}.ds-button-primary:active{transform:translateY(1px)}.ds-button-primary:focus-visible{outline:3px solid #6b9bc2;outline-offset:3px}"
+    },
+    {
+      "name": "Quiet action",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "A secondary action such as Cancel, Edit, or Open project.",
+      "html": "<button class=\"ds-button-quiet\">Edit source</button>",
+      "css": ".ds-button-quiet{min-height:40px;padding:0 13px;border:1px solid var(--line-strong);border-radius:var(--radius-control);background:var(--paper);color:var(--ink);font:600 14px/1.4 var(--font-body);cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease,transform .12s ease}.ds-button-quiet:hover{border-color:var(--accent);background:var(--accent-wash);color:var(--accent-deep)}.ds-button-quiet:active{transform:translateY(1px)}.ds-button-quiet:focus-visible{outline:3px solid #6b9bc2;outline-offset:3px}"
+    },
+    {
+      "name": "Search field",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Find specifications and source documents from the persistent top bar.",
+      "html": "<input class=\"ds-search-field\" type=\"search\" placeholder=\"Search specs…\" aria-label=\"Search specs\">",
+      "css": ".ds-search-field{width:100%;height:40px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--radius-control);background:var(--canvas);color:var(--ink);font:400 14px/1.4 var(--font-body)}.ds-search-field:focus-visible{border-color:var(--accent);outline:3px solid rgba(61,115,168,.2);outline-offset:2px}.ds-search-field::placeholder{color:var(--muted-2)}"
+    },
+    {
+      "name": "Active project navigation",
+      "kind": "nav",
+      "refersTo": "active-navigation",
+      "description": "Show the current project section in the persistent rail.",
+      "html": "<button class=\"ds-nav-active\"><span>Overview</span></button>",
+      "css": ".ds-nav-active{min-height:41px;padding:0 10px;border:1px solid #527b98;border-radius:var(--radius-control);background:#2a4b60;color:#fff;font:500 14px/1.4 var(--font-body);text-align:left}.ds-nav-active:focus-visible{outline:3px solid #6b9bc2;outline-offset:3px}"
+    },
+    {
+      "name": "Overview metric",
+      "kind": "card",
+      "refersTo": "overview-stat",
+      "description": "Summarize one project total; task completion adds a bar when a denominator exists.",
+      "html": "<article class=\"ds-overview-stat\"><span>Features</span><strong>13</strong></article>",
+      "css": ".ds-overview-stat{position:relative;min-height:94px;padding:14px 16px 12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--muted);box-shadow:0 1px 2px rgba(24,47,60,.04),0 8px 22px rgba(24,47,60,.045)}.ds-overview-stat:before{position:absolute;inset:-1px 14px auto;height:2px;border-radius:2px;background:var(--accent);content:\"\"}.ds-overview-stat span{font:650 13px/1.25 var(--font-body)}.ds-overview-stat strong{display:block;margin-top:8px;color:var(--ink);font:700 27px/1 var(--font-display);font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Feature index row",
+      "kind": "custom",
+      "refersTo": "feature-index-row",
+      "description": "Open a feature from a compact row with its document count and completion value.",
+      "html": "<button type=\"button\" class=\"feature-index-row\"><span class=\"feature-id\">001</span><span class=\"feature-index-copy\"><strong>Local Spec Reader</strong><small>3 source documents</small></span><span class=\"feature-index-progress-label\">100%</span><span class=\"feature-index-progress\" role=\"progressbar\" aria-label=\"Local Spec Reader task completion\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"100\"><i style=\"width:100%\"></i></span><svg aria-hidden=\"true\"></svg></button>",
+      "css": ".ds-feature-row{width:100%;min-height:69px;padding:10px 12px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);text-align:left;cursor:pointer;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}.ds-feature-row:hover{transform:translateY(-1px);border-color:#b6ccbb;box-shadow:0 5px 16px rgba(34,69,45,.08)}.ds-feature-row:focus-visible{outline:3px solid #6b9bc2;outline-offset:3px}.ds-feature-copy{min-width:0;display:grid;gap:2px}.ds-feature-copy strong{overflow:hidden;font:650 14px/1.25 var(--font-display);text-overflow:ellipsis;white-space:nowrap}.ds-feature-copy small{color:var(--muted);font:400 12px/1.2 var(--font-body)}.ds-feature-id,.ds-feature-progress{color:var(--muted);font:600 12px/1.3 var(--font-body)}"
+    },
+    {
+      "name": "Workflow stage summary",
+      "kind": "custom",
+      "refersTo": "workflow-stage",
+      "description": "A stage disclosure keeps its identity and recorded state visible before opening evidence.",
+      "html": "<details class=\"ds-workflow-stage\"><summary><span>01</span><strong>Constitution</strong><small>Artifact found</small></summary><p>Project principles are present in the repository.</p></details>",
+      "css": ".ds-workflow-stage{overflow:hidden;border:1px solid var(--line);border-radius:7px;background:var(--paper)}.ds-workflow-stage summary{min-height:68px;padding:11px 14px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:10px;list-style:none;cursor:pointer}.ds-workflow-stage summary::-webkit-details-marker{display:none}.ds-workflow-stage summary span{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line-strong);border-radius:50%;font:700 12px var(--font-display)}.ds-workflow-stage summary strong{color:var(--ink);font:650 15px/1.25 var(--font-display)}.ds-workflow-stage summary small{color:var(--muted);font:600 12px var(--font-body)}.ds-workflow-stage summary:focus-visible{outline:3px solid #6b9bc2;outline-offset:-3px}.ds-workflow-stage p{margin:0;padding:12px 14px 14px;border-top:1px solid var(--line);color:var(--muted);font:400 14px/1.55 var(--font-body)}"
+    },
+    {
+      "name": "Filter select",
+      "kind": "select",
+      "refersTo": "select-field",
+      "description": "Keep feature, document, and data-scope filters visually consistent across every workspace.",
+      "html": "<label>Feature <select aria-label=\"Filter by feature\"><option>All features</option></select></label>",
+      "css": ".page-content select{-webkit-appearance:none;appearance:none;width:min(100%,420px);height:44px;min-height:44px;padding:0 42px 0 13px;border:1px solid var(--line-strong);border-radius:10px;background-color:var(--paper);color:var(--ink);font:500 15px/1.35 var(--font-body);background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23526977' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\");background-position:right 13px center;background-repeat:no-repeat;background-size:16px;cursor:pointer}.page-content select:focus-visible{outline:3px solid rgba(61,115,168,.2);outline-offset:2px}"
+    },
+    {
+      "name": "Markdown requirement row",
+      "kind": "custom",
+      "refersTo": "markdown-requirement-row",
+      "description": "Align the authored requirement identifier in a fixed gutter beside its original description.",
+      "html": "<li class=\"markdown-requirement-row\" data-source-line=\"42\"><code class=\"markdown-requirement-id\">FR-001</code><span class=\"markdown-requirement-description\">Show a project total.</span></li>",
+      "css": ".markdown-reader ul.markdown-requirement-list{margin:13px 0 23px;padding:0;border-top:1px solid var(--line);list-style:none}.markdown-reader li.markdown-requirement-row{min-width:0;margin:0;padding:10px 8px;display:grid;grid-template-columns:76px minmax(0,1fr);align-items:start;gap:12px;border-bottom:1px solid var(--line);font-size:16px;line-height:1.58}.markdown-reader .markdown-requirement-id{min-width:62px;padding:4px 7px;border:1px solid #d5e4ec;border-radius:6px;background:var(--accent-wash);color:var(--accent-deep);font:650 12px/1.35 ui-monospace,monospace}.markdown-reader .markdown-requirement-description{min-width:0;overflow-wrap:anywhere}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Engineering Field Guide",
+    "overview": "SpecLens is a local reading workspace for software specifications. The interface should feel like a precise reference guide: familiar controls, cool mineral surfaces, deep blue ink, and source locations close to the statements they support. Its character comes from clear hierarchy and dependable evidence, not simulated paper or instrument decoration.\n\nA reviewer should be able to scan the project's shape, open the relevant artifact, understand its requirements and stories, and follow explicit references back to their source. Long artifact collections use compact summaries so the reader chooses when to open detail. Editing stays beside the artifact being read and writes to the original project file.",
+    "keyCharacteristics": [
+      "Cool, blue-tinted canvas with clear white reading surfaces.",
+      "Blue marks navigation, actions, links, and measured progress.",
+      "Warm amber is reserved for source provenance or caution.",
+      "Source paths and line numbers stay near the evidence they identify.",
+      "Dense indexes expose names and states first, then expand detail on demand."
+    ],
+    "rules": [
+      {
+        "name": "The Provenance Rule",
+        "body": "Amber identifies source origin or caution. It does not decorate unrelated actions or headings.",
+        "section": "colors"
+      },
+      {
+        "name": "The Reading Measure Rule",
+        "body": "Keep authored prose near 72 characters per line where the viewport allows; use a single readable column on small screens.",
+        "section": "typography"
+      },
+      {
+        "name": "The Summary-First Rule",
+        "body": "Keep IDs, titles, counts, and evidence states visible in collection views. Expand long source details only when a reader asks for them.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do keep source paths and line numbers next to the claim or relationship they support.",
+      "Do preserve the authored wording and use explicit IDs for traceability.",
+      "Do show workflow states only when the project stores evidence for them.",
+      "Do use compact summaries when a page contains many features, stories, tasks, checks, contracts, or workflow stages.",
+      "Do make headings and body copy readable before adding supporting labels."
+    ],
+    "donts": [
+      "Don't infer a relationship from similar wording or nearby documents.",
+      "Don't state that a Spec Kit command ran unless the project records that result.",
+      "Don't use amber for unrelated decoration or generic emphasis.",
+      "Don't repeat the same source action at multiple levels of one artifact.",
+      "Don't turn the project index into a wall of full-size cards."
+    ]
+  }
+}

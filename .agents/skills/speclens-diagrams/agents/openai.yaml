@@ -1,0 +1,3 @@
+interface:
+  display_name: "SpecLens Diagrams"
+  short_description: "Create source-grounded Mermaid diagrams"

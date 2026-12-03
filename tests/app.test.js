@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as appModule from "../app.js";
-import { getDataModelDiagramLayout, getRequirements, getStories, getStoryRelatedRequirements, getTaskStats, getTraceabilityGraph, getTraceabilityLinks, getValidationIssues, openSourceLocation, openValidationLocation, parseProject, parseProjectSnapshot, renderArchitecturePage, renderHistoryPage, renderMarkdown, renderTraceabilityPage, renderValidationPanel, state } from "../app.js";
-import { extractApiOperations, extractDataModelDiagrams, parseSpecKitProject } from "../packages/core/index.js";
+import { extractMarkdownHeadings, filterRequirements, getDataModelDiagramLayout, getRequirements, getStories, getStoryRelatedRequirements, getTaskStats, getTraceabilityGraph, getTraceabilityLinks, getValidationIssues, openSourceLocation, openValidationLocation, parseProject, parseProjectSnapshot, renderArchitecturePage, renderHistoryPage, renderMarkdown, renderTraceabilityPage, renderValidationPanel, state } from "../app.js";
+import { extractApiOperations, extractDataModelDiagrams, extractMermaidDiagrams, parseSpecKitProject } from "../packages/core/index.js";
 
 test("parses an embedded project snapshot with the same source-backed model as folder loading", () => {
   const project = parseProjectSnapshot({
@@ -142,6 +142,8 @@ test("renders first-parent text diffs, rename paths, inert patch text, and curre
   assert.doesNotMatch(page, /<script>/);
   assert.match(page, /class="history-diff-line diff-add"/);
   assert.match(page, /class="history-diff-line diff-remove"/);
+  assert.match(page, /<details class="history-change-diff" open>/);
+  assert.match(page, /<details class="history-change-diff"><summary>/);
   assert.equal((page.match(/class="history-open-source"/g) || []).length, 4);
   assert.match(page, /specs\/001-checkout\/research\.md/);
 });
@@ -154,6 +156,20 @@ test("reads functional and non-functional requirements from the example project 
   assert.equal(requirements.filter(requirement => requirement.type === "Non-functional").length, 2);
   assert.equal(requirements.find(requirement => requirement.id === "NFR-001").feature, "Payment system");
   assert.equal(requirements.find(requirement => requirement.id === "NFR-001").source.path, "specs/payments/spec.md");
+});
+
+test("searches requirement identifiers without mixing FR, NFR, or prose matches", () => {
+  const requirements = getRequirements();
+  const exactId = filterRequirements(requirements, "FR-001");
+  const partialId = filterRequirements(requirements, "FR-00");
+  const nonFunctional = filterRequirements(requirements, "NFR-001");
+
+  assert.ok(exactId.length > 0);
+  assert.ok(exactId.every(requirement => requirement.id === "FR-001"));
+  assert.ok(partialId.length > 0);
+  assert.ok(partialId.every(requirement => requirement.id.startsWith("FR-00")));
+  assert.ok(nonFunctional.length > 0);
+  assert.ok(nonFunctional.every(requirement => requirement.id === "NFR-001"));
 });
 
 test("keeps the example overview totals stable through the shared model", () => {
@@ -233,6 +249,8 @@ test("renders source-backed task groups and completion filters", () => {
 
   const allHtml = appModule.renderTasksPage(project, { featureScope: "*", completion: "all" });
   assert.match(allHtml, /class="task-phase-group"/);
+  assert.match(allHtml, /<details class="task-feature-group">/);
+  assert.doesNotMatch(allHtml, /<details class="task-feature-group" open>/);
   assert.match(allHtml, /User Story 1/);
   assert.match(allHtml, /Buy an item/);
   assert.match(allHtml, /T001/);
@@ -243,6 +261,7 @@ test("renders source-backed task groups and completion filters", () => {
   assert.match(allHtml, /No phase heading/);
 
   const filteredHtml = appModule.renderTasksPage(project, { featureScope: "001-checkout", completion: "open" });
+  assert.match(filteredHtml, /<details class="task-feature-group" open>/);
   assert.match(filteredHtml, /Send the receipt/);
   assert.doesNotMatch(filteredHtml, /Confirm the order/);
   assert.doesNotMatch(filteredHtml, /Reset the password/);
@@ -335,6 +354,50 @@ test("renders Markdown structure while escaping raw HTML", () => {
   assert.match(html, /task-item done/);
 });
 
+test("keeps the document outline in source order, skips code examples, and assigns unique anchors", () => {
+  const markdown = [
+    "# Guide",
+    "## Overview",
+    "```md",
+    "### Example heading",
+    "```",
+    "~~~markdown",
+    "## Another example",
+    "~~~",
+    "  ### Stories  ",
+    "### Overview"
+  ].join("\n");
+  const headings = extractMarkdownHeadings(markdown);
+  const rendered = renderMarkdown(markdown);
+
+  assert.deepEqual(headings.map(({ line, level, title, id }) => ({ line, level, title, id })), [
+    { line: 1, level: 1, title: "Guide", id: "guide" },
+    { line: 2, level: 2, title: "Overview", id: "overview" },
+    { line: 9, level: 3, title: "Stories", id: "stories" },
+    { line: 10, level: 3, title: "Overview", id: "overview-2" }
+  ]);
+  assert.match(rendered, /id="overview-2"/);
+  assert.doesNotMatch(rendered, /id="example-heading"|id="another-example"/);
+});
+
+test("gives API operation outline entries the rendered card anchor", () => {
+  const markdown = "# API\n\n## GET \/users — List users";
+  const operations = [{
+    method: "GET",
+    path: "\/users",
+    title: "List users",
+    featureSlug: "001-api",
+    source: { path: "specs/001-api/api-contract.md", line: 3 },
+    body: ""
+  }];
+  const operationAnchor = "get-users-list-users";
+  const headingIds = new Map(extractMarkdownHeadings(markdown, new Map([[3, operationAnchor]])).map(heading => [heading.line, heading.id]));
+  const rendered = renderMarkdown(markdown, { apiOperations: operations, headingIds, featureSlug: "001-api" });
+
+  assert.equal(headingIds.get(3), operationAnchor);
+  assert.match(rendered, new RegExp(`<article id="${operationAnchor}" class="api-operation-card"`));
+});
+
 test("renders stories as source-backed cards with explicit scenario and requirement actions", () => {
   const story = {
     id: "US-001",
@@ -386,9 +449,9 @@ test("renders stories as source-backed cards with explicit scenario and requirem
   assert.match(html, /P1/);
   assert.match(html, /As a customer, I want to place an order\./);
   assert.match(html, /SCENARIO 01/);
-  assert.match(html, /<span class="scenario-step-label">GIVEN<\/span>/);
-  assert.match(html, /<span class="scenario-step-label">WHEN<\/span>/);
-  assert.match(html, /<span class="scenario-step-label">THEN<\/span>/);
+  assert.match(html, /<span class="scenario-step-label"><strong>GIVEN<\/strong><small>Starting context<\/small><\/span>/);
+  assert.match(html, /<span class="scenario-step-label"><strong>WHEN<\/strong><small>Action or event<\/small><\/span>/);
+  assert.match(html, /<span class="scenario-step-label"><strong>THEN<\/strong><small>Expected result<\/small><\/span>/);
   assert.match(html, /data-story-open="true"[^>]*data-story-line="7"/);
   assert.match(html, /data-story-line="13"[^>]*>FR-001</);
   assert.match(html, /This additional context remains visible\./);
@@ -535,7 +598,12 @@ test("loads Spec Kit feature files and constitution from selected local files", 
     file(".specify/memory/constitution.md", "# Shop principles"),
     file("specs/001-checkout/spec.md", "# Checkout\n\n## Summary\n\nA safe checkout flow.\n\n- FR-001: Confirm an order."),
     file("specs/001-checkout/plan.md", "# Plan\n\nUse the Orders API."),
-    file("specs/001-checkout/tasks.md", "# Tasks\n\n- [x] Add confirmation\n- [ ] Add receipt")
+    file("specs/001-checkout/tasks.md", "# Tasks\n\n- [x] Add confirmation\n- [ ] Add receipt"),
+    file("specs/001-checkout/quickstart.md", "# Quickstart"),
+    file("specs/001-checkout/checklists/requirements.md", "# Requirements\n\n- [ ] Confirm scope"),
+    file("specs/001-checkout/contracts/openapi.yaml", "openapi: 3.1.0"),
+    file(".specify/workflows/speckit/workflow.yml", "steps:\n  - id: specify\n    command: speckit.specify"),
+    file("specs/001-checkout/contracts/ignored.xml", "not in allowlist")
   ]);
 
   assert.equal(project.name, "Shop");
@@ -546,7 +614,11 @@ test("loads Spec Kit feature files and constitution from selected local files", 
   assert.equal(project.features[0].name, "Checkout");
   assert.equal(project.features[0].description, "A safe checkout flow.");
   assert.equal(project.features[0].progress, 50);
-  assert.deepEqual(Object.keys(project.features[0].docs).sort(), ["plan", "spec", "tasks"]);
+  assert.deepEqual(Object.keys(project.features[0].docs).sort(), ["plan", "quickstart", "spec", "tasks"]);
+  assert.equal(project.features[0].contracts[0].path, "specs/001-checkout/contracts/openapi.yaml");
+  assert.equal(project.features[0].checklists[0].path, "specs/001-checkout/checklists/requirements.md");
+  assert.equal(project.configuredWorkflows[0].steps[0].id, "specify");
+  assert.equal(project.features[0].documents.some(document => document.path.endsWith("ignored.xml")), false);
 });
 
 test("ignores Markdown outside the supported Spec Kit feature layout", async () => {
@@ -741,9 +813,41 @@ test("builds a stable feature-scoped graph with isolated requirements and one ed
   assert.deepEqual(graph.nodes.filter(node => node.type === "requirement" && node.unlinked).map(node => node.id), ["FR-002"]);
   assert.equal(repeatedRequirementNodes.length, 2);
   assert.notEqual(repeatedRequirementNodes[0].key, repeatedRequirementNodes[1].key);
+  const storyRequirement = graph.edges.find(edge => edge.from.type === "userStory" && edge.to.type === "requirement");
+  const storyRequirementEdges = graph.edges.filter(edge => edge.from.type === "userStory" && edge.to.type === "requirement");
+  const taskNode = graph.nodes.find(node => node.type === "task");
+  assert.equal(storyRequirement.route, "taskGutter");
+  assert.ok(storyRequirement.labelPosition.y < taskNode.y);
+  assert.equal(new Set(storyRequirementEdges.map(edge => edge.labelPosition.y)).size, storyRequirementEdges.length);
+  assert.ok(storyRequirementEdges[1].labelPosition.y > taskNode.y + graph.nodeHeight);
   assert.deepEqual(graph.nodes.map(({ key, x, y }) => [key, x, y]), getTraceabilityGraph(project, "001-alpha").nodes.map(({ key, x, y }) => [key, x, y]));
   assert.equal(allFeatures.edges.length, 5);
   assert.ok(allFeatures.edges.every(edge => edge.link.explicit === true));
+});
+
+test("fans out shared story edges and keeps unlinked status out of the node heading", () => {
+  const project = parseSpecKitProject({
+    name: "Shop",
+    files: [
+      {
+        path: "specs/001-alpha/spec.md",
+        content: "# Alpha\n\n## User Stories\n\n### User Story 1 - Read (Priority: P1)\n\nRead the project model.\n\n## Functional Requirements\n\n- FR-001: Preserve the source wording."
+      },
+      {
+        path: "specs/001-alpha/tasks.md",
+        content: "# Tasks\n\n- [ ] T001 [US1] Read the model\n- [ ] T002 [US1] Preserve its source\n- [ ] T003 [US1] Verify the output"
+      }
+    ]
+  });
+  const graph = getTraceabilityGraph(project, "001-alpha");
+  const storyTaskEdges = graph.edges.filter(edge => edge.from.type === "userStory" && edge.to.type === "task");
+  const markup = renderTraceabilityPage(project, { scope: "001-alpha", view: "map" });
+
+  assert.equal(storyTaskEdges.length, 3);
+  assert.equal(new Set(storyTaskEdges.map(edge => edge.startY)).size, 3);
+  assert.equal(new Set(storyTaskEdges.map(edge => edge.path)).size, 3);
+  assert.match(markup, /<span class="traceability-map-node-type">REQUIREMENT<\/span><span class="traceability-map-node-id"><code>FR-001<\/code><span class="traceability-node-state">No direct link<\/span>/);
+  assert.match(markup, /height:112px/);
 });
 
 test("renders the graph map and isolates its nodes to the selected feature", () => {
@@ -756,6 +860,7 @@ test("renders the graph map and isolates its nodes to the selected feature", () 
   assert.match(markup, /data-traceability-view="evidence"/);
   assert.match(graphMarkup, /aria-label="Traceability graph/);
   assert.match(graphMarkup, /data-traceability-edge/);
+  assert.match(graphMarkup, /traceability-map-node-id/);
   assert.match(graphMarkup, /FR-001/);
   assert.match(graphMarkup, /FR-002/);
   assert.doesNotMatch(graphMarkup, /Beta|FR-003/);
@@ -809,6 +914,8 @@ test("keeps feature scope across Map and Evidence views and preserves the zero-l
   assert.match(map, /data-traceability-view="map" aria-pressed="true"/);
   assert.match(unlinkedMap, /class="traceability-map-node requirement unlinked"/);
   assert.match(unlinkedMap, /No explicit relationships have been authored/);
+  assert.match(unlinkedMap, /traceability-agent-setup/);
+  assert.doesNotMatch(map, /traceability-agent-setup/);
   assert.match(emptyMap, /No explicit relationships have been authored/);
 });
 
@@ -834,7 +941,7 @@ function makeDataModelProject() {
   });
 }
 
-test("renders source-backed data models for one or all features with deterministic layout", () => {
+test("renders authored Mermaid diagrams in feature-scoped tabs and keeps the ER layout helper stable", () => {
   const project = makeDataModelProject();
   const sampleModel = extractDataModelDiagrams(state.project).find(diagram => diagram.featureSlug === "authentication");
   const scoped = renderArchitecturePage(project, { scope: "001-alpha" });
@@ -845,27 +952,24 @@ test("renders source-backed data models for one or all features with determinist
   };
   const stableLayout = getDataModelDiagramLayout(layoutInput);
 
-  assert.match(scoped, /aria-label="Model scope"/);
-  assert.match(scoped, /data-model-scope/);
-  assert.match(scoped, /class="model-state-kicker">Alpha/);
-  assert.match(scoped, /<h2[^>]*>Entity relationship diagram<\/h2>/);
-  assert.match(scoped, /ACCOUNT/);
-  assert.match(scoped, /SESSION/);
-  assert.match(scoped, /Verified address/);
-  assert.match(scoped, /has/);
-  assert.equal((scoped.match(/class="model-entity"/g) || []).length, 2);
-  assert.equal((allFeatures.match(/class="model-entity"/g) || []).length, 4);
-  assert.match(allFeatures, /class="model-state-kicker">Beta/);
-  assert.match(allFeatures, /<h2[^>]*>Beta model<\/h2>/);
-  assert.match(allFeatures, /Only entities, attributes, and relationships written in a supported ER diagram are shown/);
+  assert.match(scoped, /aria-label="Filter diagrams by feature"/);
+  assert.match(scoped, /data-diagram-scope/);
+  assert.match(scoped, /1 diagram <span>across 1 feature<\/span>/);
+  assert.match(scoped, /role="tablist" aria-label="Project diagrams"/);
+  assert.match(scoped, /role="tab"[^>]*Entity relationship diagram/);
+  assert.match(scoped, /data-diagram-render/);
+  assert.match(scoped, /specs\/001-alpha\/data-model\.md/);
+  assert.equal((allFeatures.match(/role="tab"/g) || []).length, 2);
+  assert.match(allFeatures, /2 diagrams <span>across 2 features<\/span>/);
+  assert.match(allFeatures, /Beta model/);
   assert.deepEqual(getDataModelDiagramLayout(layoutInput), stableLayout);
   assert.ok(sampleModel?.supported);
   assert.deepEqual(sampleModel?.entities.map(entity => entity.name), ["ACCOUNT", "SESSION"]);
 });
 
-test("makes entity and relationship controls focusable and opens their exact source lines", () => {
+test("opens the exact source line for an authored Mermaid diagram", () => {
   const project = makeDataModelProject();
-  const diagram = extractDataModelDiagrams(project)[0];
+  const diagram = extractMermaidDiagrams(project)[0];
   const markup = renderArchitecturePage(project, { scope: "001-alpha" });
   const previous = {
     project: state.project,
@@ -876,22 +980,22 @@ test("makes entity and relationship controls focusable and opens their exact sou
     sourcePath: state.sourcePath
   };
 
-  assert.match(markup, /<button class="model-entity"[^>]*data-model-line="7"/);
-  assert.match(markup, /<button class="model-relationship"[^>]*data-model-line="6"/);
+  assert.match(markup, /data-diagram-source/);
+  assert.match(markup, /data-path="specs\/001-alpha\/data-model\.md" data-line="5"/);
   try {
     state.project = project;
-    assert.equal(openSourceLocation(diagram.featureSlug, diagram.entities[0].source.path, diagram.entities[0].source.line), true);
+    assert.equal(openSourceLocation(diagram.featureSlug, diagram.source.path, diagram.source.line), true);
     assert.equal(state.doc, "data-model");
-    assert.equal(state.sourceLine, 7);
-    assert.equal(openSourceLocation(diagram.featureSlug, diagram.relationships[0].source.path, diagram.relationships[0].source.line), true);
+    assert.equal(state.sourceLine, 5);
+    assert.equal(openSourceLocation(diagram.featureSlug, diagram.source.path, diagram.source.line), true);
     assert.equal(state.sourcePath, "specs/001-alpha/data-model.md");
-    assert.equal(state.sourceLine, 6);
+    assert.equal(state.sourceLine, 5);
   } finally {
     Object.assign(state, previous);
   }
 });
 
-test("shows no-model and unsupported states without drawing a partial model", () => {
+test("shows an empty state without inferring diagrams from prose", () => {
   const unsupported = parseSpecKitProject({
     name: "Shop",
     files: [{ path: "specs/001-alpha/data-model.md", content: "# Model\n\n```mermaid\nerDiagram\n  ACCOUNT ||--o{ SESSION : has\n  @startuml\n```" }]
@@ -902,12 +1006,115 @@ test("shows no-model and unsupported states without drawing a partial model", ()
   const noModelMarkup = renderArchitecturePage(noModel, { scope: "001-alpha" });
   const proseMarkup = renderArchitecturePage(proseModel, { scope: "001-alpha" });
 
-  assert.match(unsupportedMarkup, /UNSUPPORTED ER DIAGRAM/);
-  assert.match(unsupportedMarkup, /No partial model is shown/);
-  assert.doesNotMatch(unsupportedMarkup, /class="model-entity"/);
-  assert.match(unsupportedMarkup, /data-model-path="specs\/001-alpha\/data-model\.md"/);
-  assert.match(noModelMarkup, /has no visual model/);
-  assert.doesNotMatch(noModelMarkup, /data-model-open/);
-  assert.match(proseMarkup, /No supported Mermaid erDiagram was found/);
-  assert.match(proseMarkup, /Open source · specs\/001-alpha\/data-model\.md/);
+  assert.match(unsupportedMarkup, /role="tab"/);
+  assert.match(unsupportedMarkup, /View Mermaid source/);
+  assert.match(noModelMarkup, /No diagrams documented yet/);
+  assert.doesNotMatch(noModelMarkup, /data-diagram-tab/);
+  assert.match(proseMarkup, /does not infer diagrams from prose/);
+  assert.doesNotMatch(proseMarkup, /data-diagram-tab/);
+  assert.equal(extractMermaidDiagrams(proseModel).length, 0);
+});
+
+test("renders a filterable User Stories workspace with source-linked scenarios", () => {
+  const project = parseProjectSnapshot({
+    name: "Stories",
+    files: [
+      { path: "specs/001-checkout/spec.md", content: "# Checkout\n\n### User Story 1 - Buy item (Priority: P1)\n\nAs a customer, I want to pay.\n\n**Acceptance Scenarios**\n\n- **Given** a cart, **When** I pay, **Then** an order is created." },
+      { path: "specs/002-account/spec.md", content: "# Account\n\n### User Story 1 - Sign in (Priority: P2)\n\nAs a member, I want to sign in." }
+    ]
+  });
+
+  assert.equal(typeof appModule.renderUserStoriesPage, "function");
+  if (typeof appModule.renderUserStoriesPage !== "function") return;
+  const all = appModule.renderUserStoriesPage(project, { featureScope: "*" });
+  assert.match(all, /<details class="story-explorer-feature" open>/);
+  assert.match(all, /<details class="story-explorer-disclosure"/);
+  assert.doesNotMatch(all, /<details class="story-explorer-disclosure"[^>]* open>/);
+  assert.match(all, /story-explorer-summary-excerpt/);
+  assert.match(all, /Buy item/);
+  assert.match(all, /Sign in/);
+  assert.match(all, /data-story-open="true"/);
+  assert.match(all, /data-story-line="9"/);
+  assert.match(all, /P1/);
+
+  const filtered = appModule.renderUserStoriesPage(project, { featureScope: "002-account" });
+  assert.match(filtered, /<details class="story-explorer-feature" open>/);
+  assert.match(filtered, /Sign in/);
+  assert.doesNotMatch(filtered, /Buy item/);
+
+  const empty = appModule.renderUserStoriesPage(parseProjectSnapshot({ name: "No stories", files: [
+    { path: "specs/001-empty/spec.md", content: "# Empty" }
+  ] }));
+  assert.match(empty, /No user stories were detected/);
+});
+
+test("renders checklist, contract, and workflow evidence pages with truthful states", () => {
+  const project = parseProjectSnapshot({
+    name: "Artifacts",
+    files: [
+      { path: ".specify/memory/constitution.md", content: "# Principles" },
+      { path: "specs/001-checkout/spec.md", content: "# Checkout" },
+      { path: "specs/001-checkout/plan.md", content: "# Plan" },
+      { path: "specs/001-checkout/tasks.md", content: "# Tasks\n\n- [x] Parse\n- [ ] Render" },
+      { path: "specs/001-checkout/quickstart.md", content: "# Quickstart" },
+      { path: "specs/001-checkout/api-contract.md", content: "# Legacy API" },
+      { path: "specs/001-checkout/checklists/requirements.md", content: "# Quality\n\n- [ ] Define scope" },
+      { path: "specs/001-checkout/contracts/api/openapi.yaml", content: "openapi: 3.1.0\npaths: {}" },
+      { path: ".specify/workflows/speckit/workflow.yml", content: "steps:\n  - id: review-spec\n    type: gate\n    message: Review spec" }
+    ]
+  });
+
+  assert.equal(typeof appModule.renderChecklistsPage, "function");
+  assert.equal(typeof appModule.renderContractsPage, "function");
+  assert.equal(typeof appModule.renderWorkflowPage, "function");
+  if (typeof appModule.renderChecklistsPage !== "function" || typeof appModule.renderContractsPage !== "function" || typeof appModule.renderWorkflowPage !== "function") return;
+
+  const checklists = appModule.renderChecklistsPage(project, { featureScope: "*" });
+  assert.match(checklists, /<details class="checklist-feature-group" open>/);
+  assert.match(checklists, /gate open/i);
+  assert.match(checklists, /1 unchecked/);
+  assert.match(checklists, /BUILT-IN SPEC QUALITY/);
+  assert.match(checklists, /Define scope/);
+  assert.match(checklists, /data-checklist-open="true"/);
+
+  const contracts = appModule.renderContractsPage(project, { featureScope: "*" });
+  assert.match(contracts, /<details class="contract-feature-group" open>/);
+  assert.match(contracts, /quickstart\.md/);
+  assert.match(contracts, /api-contract\.md/);
+  assert.match(contracts, /openapi\.yaml/);
+  assert.match(contracts, /data-artifact-open="true"/);
+
+  const workflow = appModule.renderWorkflowPage(project);
+  assert.match(workflow, /<details class="workflow-stage present">/);
+  assert.match(workflow, /<details class="configured-workflow">/);
+  assert.match(workflow, /workflow-stage-sources/);
+  assert.match(workflow, /Constitution/);
+  assert.match(workflow, /Review spec/);
+  assert.match(workflow, /No verdict saved|unrecorded/i);
+  assert.match(workflow, /Analyze/);
+  assert.match(workflow, /No analyze result is recorded/i);
+  assert.match(workflow, /task-file progress/i);
+  assert.match(workflow, /data-workflow-open="true"/);
+
+  const previous = {
+    project: state.project,
+    page: state.page,
+    featureSlug: state.featureSlug,
+    doc: state.doc,
+    sourceLine: state.sourceLine,
+    sourcePath: state.sourcePath
+  };
+  try {
+    state.project = project;
+    assert.equal(openSourceLocation("001-checkout", "specs/001-checkout/contracts/api/openapi.yaml", 2), true);
+    assert.equal(state.doc, "specs/001-checkout/contracts/api/openapi.yaml");
+    assert.equal(state.sourceLine, 2);
+    assert.equal(state.sourcePath, "specs/001-checkout/contracts/api/openapi.yaml");
+    assert.equal(openSourceLocation("001-checkout", "specs/001-checkout/checklists/requirements.md", 2), true);
+    assert.equal(state.doc, "specs/001-checkout/checklists/requirements.md");
+    assert.equal(openSourceLocation("001-checkout", "specs/001-checkout/quickstart.md", 1), true);
+    assert.equal(state.doc, "quickstart");
+  } finally {
+    Object.assign(state, previous);
+  }
 });

@@ -4,7 +4,10 @@ const DOCUMENT_TYPES = new Set([
   "tasks",
   "research",
   "data-model",
-  "api-contract"
+  "api-contract",
+  "quickstart",
+  "checklist",
+  "contract"
 ]);
 const REQUIREMENT_ID_PATTERN = /\b((?:NFR|FR|REQ)[-_]?\d+)\b/gi;
 const STORY_ID_PATTERN = /\b(US[-_]?\d+)\b/gi;
@@ -21,7 +24,7 @@ const REQUIREMENT_DEFINITION_PATTERN = /^\s*[-*]?\s*(?:\*\*((?:NFR|FR|REQ)[-_]?\
  * @property {SourceReference} source Source file and line.
  *
  * @typedef {object} DocumentRecord
- * @property {"spec"|"plan"|"tasks"|"research"|"data-model"|"api-contract"} type
+ * @property {"spec"|"plan"|"tasks"|"research"|"data-model"|"api-contract"|"quickstart"|"checklist"|"contract"} type
  * @property {string} path Project-relative source path.
  * @property {string} content Original decoded Markdown text.
  * @property {number} [lastModified]
@@ -77,10 +80,15 @@ function firstSummaryParagraph(content) {
 
 function recognizedFeatureDocument(path) {
   const match = path.match(/(?:^|\/)specs\/([^/]+)\/([^/]+)\.md$/i);
-  if (!match) return null;
-  const type = match[2].toLowerCase();
-  if (!DOCUMENT_TYPES.has(type)) return null;
-  return { slug: match[1], type };
+  if (match) {
+    const type = match[2].toLowerCase();
+    if (DOCUMENT_TYPES.has(type)) return { slug: match[1], type };
+  }
+  const checklist = path.match(/(?:^|\/)specs\/([^/]+)\/checklists\/(?:.+\/)?([^/]+)\.md$/i);
+  if (checklist) return { slug: checklist[1], type: "checklist" };
+  const contract = path.match(/(?:^|\/)specs\/([^/]+)\/contracts\/(?:.+\/)?([^/]+)\.(md|yaml|yml|json|proto)$/i);
+  if (contract) return { slug: contract[1], type: "contract" };
+  return null;
 }
 
 function findConstitution(files) {
@@ -349,6 +357,171 @@ function forEachOutsideCodeFence(content, visit) {
 
     visit(line, index + 1);
   });
+}
+
+function parseChecklist(document, feature) {
+  let section = "";
+  const items = [];
+  forEachOutsideCodeFence(document.content, (line, lineNumber) => {
+    const heading = line.match(/^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      section = heading[1].trim();
+      return;
+    }
+    const checkbox = line.match(/^\s*-\s+\[([ xX])\](?:\s+(.*?))?\s*$/);
+    if (!checkbox) return;
+    items.push({
+      text: (checkbox[2] || "").trim(),
+      checked: checkbox[1].toLowerCase() === "x",
+      ...(section ? { section } : {}),
+      source: sourceReference(document.path, lineNumber)
+    });
+  });
+
+  const checked = items.filter(item => item.checked).length;
+  const unchecked = items.length - checked;
+  const name = document.path.split("/").at(-1).replace(/\.md$/i, "");
+  return {
+    feature: feature.name,
+    featureSlug: feature.slug,
+    kind: document.path.toLowerCase() === `specs/${feature.slug}/checklists/requirements.md`.toLowerCase() ? "builtin" : "custom",
+    path: document.path,
+    title: firstHeading(document.content) || name.replace(/[-_]+/g, " "),
+    total: items.length,
+    checked,
+    unchecked,
+    gate: items.length === 0 ? "not-evaluated" : unchecked ? "open" : "passed",
+    items
+  };
+}
+
+function parseClarifications(document, feature) {
+  const clarifications = [];
+  let inClarifications = false;
+  let session = "";
+
+  forEachOutsideCodeFence(document.content, (line, lineNumber) => {
+    const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const level = heading[1].length;
+      const title = heading[2].trim();
+      if (level <= 2) {
+        inClarifications = level === 2 && /^clarifications$/i.test(title);
+        session = "";
+      } else if (inClarifications && level === 3) {
+        const sessionMatch = title.match(/^session\s+(.+)$/i);
+        session = sessionMatch ? sessionMatch[1].trim() : "";
+      }
+      return;
+    }
+    if (!inClarifications) return;
+
+    const match = line.match(/^\s*[-*]\s*Q:\s*(.*?)\s*(?:→|->|=>)\s*A:\s*(.*?)\s*$/i);
+    if (!match) return;
+    clarifications.push({
+      question: match[1].trim(),
+      answer: match[2].trim(),
+      ...(session ? { session } : {}),
+      feature: feature.name,
+      featureSlug: feature.slug,
+      source: sourceReference(document.path, lineNumber)
+    });
+  });
+
+  return clarifications;
+}
+
+function contractFormat(path) {
+  const extension = path.split(".").at(-1).toLowerCase();
+  return ({ md: "markdown", yaml: "yaml", yml: "yaml", json: "json", proto: "protobuf" })[extension] || "text";
+}
+
+function yamlScalar(value) {
+  const trimmed = String(value || "").trim();
+  const uncommented = trimmed.replace(/\s+#.*$/, "");
+  if ((uncommented.startsWith("\"") && uncommented.endsWith("\"")) || (uncommented.startsWith("'") && uncommented.endsWith("'"))) {
+    return uncommented.slice(1, -1);
+  }
+  return uncommented;
+}
+
+function parseConfiguredWorkflow(document) {
+  const lines = splitLines(document.content);
+  const nameLine = lines.find(line => /^ {2}name\s*:/i.test(line));
+  const workflow = {
+    name: nameLine ? yamlScalar(nameLine.replace(/^\s*name\s*:\s*/i, "")) : document.path.split("/").at(-2) || "Configured workflow",
+    path: document.path,
+    steps: []
+  };
+  let inSteps = false;
+  let activeStep = null;
+
+  lines.forEach((line, index) => {
+    if (/^steps\s*:\s*(?:#.*)?$/i.test(line)) {
+      inSteps = true;
+      activeStep = null;
+      return;
+    }
+    if (!inSteps) return;
+    if (/^\S/.test(line) && line.trim() && !/^steps\s*:/i.test(line)) {
+      inSteps = false;
+      activeStep = null;
+      return;
+    }
+    const stepStart = line.match(/^ {2}-\s+id\s*:\s*(.+?)\s*$/i);
+    if (stepStart) {
+      activeStep = {
+        id: yamlScalar(stepStart[1]),
+        kind: "command",
+        outcome: "unrecorded",
+        source: sourceReference(document.path, index + 1)
+      };
+      workflow.steps.push(activeStep);
+      return;
+    }
+    if (!activeStep) return;
+    const property = line.match(/^ {4}([A-Za-z_][\w-]*)\s*:\s*(.*?)\s*$/);
+    if (!property) return;
+    const [, key, rawValue] = property;
+    const value = yamlScalar(rawValue);
+    if (key === "type") activeStep.kind = value.toLowerCase() === "gate" ? "gate" : "command";
+    if (key === "command") activeStep.command = value;
+    if (key === "verdict_input") activeStep.verdictInput = value;
+    if (key === "message") activeStep.message = value;
+  });
+
+  return workflow.steps.length ? workflow : null;
+}
+
+function buildWorkflowStages(project) {
+  const features = project.features || [];
+  const specs = features.flatMap(feature => feature.documents.filter(document => document.type === "spec"));
+  const plans = features.flatMap(feature => feature.documents.filter(document => document.type === "plan"));
+  const taskDocuments = features.flatMap(feature => feature.documents.filter(document => document.type === "tasks"));
+  const checklists = project.checklists || [];
+  const tasks = project.tasks || [];
+  const clarifications = project.clarifications || [];
+  const checklistState = checklists.length === 0
+    ? "not-evaluated"
+    : checklists.some(checklist => checklist.gate === "open")
+      ? "open"
+      : checklists.every(checklist => checklist.gate === "passed")
+        ? "present"
+        : "not-evaluated";
+  const checkedTasks = tasks.filter(task => task.completed).length;
+  const refs = documents => documents.map(document => sourceReference(document.path, 1));
+
+  return [
+    { id: "constitution", label: "Constitution", kind: "artifact", state: project.constitution ? "present" : "not-found", detail: project.constitution ? "Project principles are present in the repository." : "No constitution document was found.", expected: ".specify/memory/constitution.md", sources: project.constitution ? [sourceReference(project.constitution.path, 1)] : [] },
+    { id: "specify", label: "Specify", kind: "artifact", state: specs.length ? "present" : "not-found", detail: specs.length ? `${specs.length} feature ${specs.length === 1 ? "specification is" : "specifications are"} present; this does not prove a command ran.` : "No feature spec.md was found.", expected: "spec.md · user stories, requirements and built-in checklist", sources: refs(specs) },
+    { id: "clarify", label: "Clarify", kind: "command", state: "unrecorded", detail: clarifications.length ? `${clarifications.length} clarification ${clarifications.length === 1 ? "answer is" : "answers are"} recorded in spec.md; command execution is not recorded.` : "No clarification answers were found in spec.md; command execution is not recorded.", expected: "Q/A entries under ## Clarifications in spec.md", sources: [...new Map(clarifications.map(item => [`${item.source.path}:${item.source.line}`, item.source])).values()] },
+    { id: "plan", label: "Plan", kind: "artifact", state: plans.length ? "present" : "not-found", detail: plans.length ? `${plans.length} plan.md ${plans.length === 1 ? "file is" : "files are"} present.` : "No plan.md was found.", expected: "plan.md · research.md · data-model.md · contracts/ · quickstart.md (when applicable)", sources: refs(plans) },
+    { id: "checklist", label: "Checklist gate", kind: "gate", state: checklistState, detail: checklists.length ? `${checklists.length} checklist ${checklists.length === 1 ? "file" : "files"}; ${checklists.reduce((sum, checklist) => sum + checklist.checked, 0)} checked, ${checklists.reduce((sum, checklist) => sum + checklist.unchecked, 0)} unchecked. Gate is based on source markers.` : "No checklist files were found; gate state is not evaluated.", expected: "checklists/*.md · requirements-quality review", sources: checklists.map(checklist => sourceReference(checklist.path, 1)) },
+    { id: "tasks", label: "Tasks", kind: "artifact", state: taskDocuments.length ? "present" : "not-found", detail: taskDocuments.length ? `${tasks.length} task ${tasks.length === 1 ? "item" : "items"} are parsed from tasks.md.` : "No tasks.md was found.", expected: "tasks.md · dependency-ordered tasks", sources: refs(taskDocuments) },
+    { id: "analyze", label: "Analyze", kind: "command", state: "unrecorded", detail: "No analyze result is recorded; Spec Kit can report analysis without persisting it.", expected: "No standard file · report appears in the command response", sources: [] },
+    { id: "implement", label: "Implement", kind: "command", state: taskDocuments.length && tasks.length ? "progress" : "not-evaluated", detail: taskDocuments.length && tasks.length ? `${checkedTasks} of ${tasks.length} task checkboxes are marked complete. This is task-file progress, not proof that the implement command ran.` : "No task checkbox evidence is available; command execution is unrecorded.", expected: "Code changes · task checkboxes may reflect progress", sources: refs(taskDocuments) },
+    { id: "converge", label: "Converge", kind: "command", state: "unrecorded", detail: "No converge result is recorded in the project.", expected: "May append remaining work to tasks.md", sources: [] }
+  ];
 }
 
 function sourceReference(path, line) {
@@ -765,6 +938,106 @@ export function extractDataModelDiagrams(project) {
   return diagrams;
 }
 
+const MERMAID_DIAGRAM_TYPES = [
+  [/^(?:flowchart|graph)\b/i, "flowchart", "Flowchart"],
+  [/^sequencediagram\b/i, "sequence", "Sequence"],
+  [/^classdiagram\b/i, "class", "Class"],
+  [/^statediagram(?:[- ](?:v2|beta))?\b/i, "state", "State"],
+  [/^erdiagram\b/i, "er", "Entity relationship"],
+  [/^gantt\b/i, "gantt", "Gantt"],
+  [/^journey\b/i, "journey", "User journey"],
+  [/^pie\b/i, "pie", "Pie chart"],
+  [/^quadrantchart\b/i, "quadrant", "Quadrant"],
+  [/^requirementdiagram\b/i, "requirement", "Requirements"],
+  [/^gitgraph\b/i, "gitgraph", "Git graph"],
+  [/^mindmap\b/i, "mindmap", "Mind map"],
+  [/^timeline\b/i, "timeline", "Timeline"],
+  [/^sankey(?:-beta)?\b/i, "sankey", "Sankey"],
+  [/^xychart(?:-beta)?\b/i, "xychart", "XY chart"],
+  [/^block-beta\b/i, "block", "Block"],
+  [/^packet-beta\b/i, "packet", "Packet"],
+  [/^architecture-beta\b/i, "architecture", "Architecture"],
+  [/^kanban\b/i, "kanban", "Kanban"],
+  [/^treemap(?:-beta)?\b/i, "treemap", "Treemap"]
+];
+
+function mermaidDiagramType(lines) {
+  const directive = lines
+    .map(line => line.trim())
+    .find(line => line && !line.startsWith("%%") && line !== "---");
+  const match = MERMAID_DIAGRAM_TYPES.find(([pattern]) => pattern.test(directive || ""));
+  return match ? { kind: match[1], kindLabel: match[2] } : { kind: "mermaid", kindLabel: "Mermaid" };
+}
+
+/**
+ * Extract authored Mermaid code fences from every feature document, retaining the
+ * heading and original source location so diagrams stay tied to their evidence.
+ * No diagram content or relationship is inferred from prose.
+ *
+ * @param {import("./index.d.ts").SpecProject} project
+ * @returns {import("./index.d.ts").MermaidDiagram[]}
+ */
+export function extractMermaidDiagrams(project) {
+  const diagrams = [];
+  for (const feature of project?.features || []) {
+    for (const document of (feature.documents || []).filter(item => /\.md$/i.test(item.path))) {
+      const lines = splitLines(document.content);
+      let activeFence = null;
+      let codeLines = [];
+      let currentHeading = "";
+      let diagramNumber = 0;
+
+      const collectDiagram = contentLines => {
+        const code = contentLines.map(({ text }) => text).join("\n").trim();
+        if (!code) return;
+        diagramNumber += 1;
+        const { kind, kindLabel } = mermaidDiagramType(contentLines.map(({ text }) => text));
+        const firstCodeLine = contentLines.find(({ text }) => text.trim() && !text.trim().startsWith("%%") && text.trim() !== "---");
+        const source = sourceReference(document.path, (firstCodeLine || contentLines[0]).index + 1);
+        diagrams.push({
+          id: `${feature.slug}:${document.path}:${source.line}`,
+          title: currentHeading || `${kindLabel} ${diagramNumber}`,
+          kind,
+          kindLabel,
+          feature: feature.name,
+          featureSlug: feature.slug,
+          source,
+          code
+        });
+      };
+
+      for (let index = 0; index < lines.length; index += 1) {
+        const line = lineForMatching(lines[index], index);
+        if (activeFence) {
+          const closing = line.match(/^ {0,3}(`+|~+)\s*$/);
+          if (closing && closing[1][0] === activeFence.character && closing[1].length >= activeFence.length) {
+            if (activeFence.language === "mermaid") collectDiagram(codeLines);
+            activeFence = null;
+            codeLines = [];
+          } else if (activeFence.language === "mermaid") {
+            codeLines.push({ text: line, index });
+          }
+          continue;
+        }
+
+        const opening = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+        if (opening && !(opening[1][0] === "`" && opening[2].includes("`"))) {
+          const language = opening[2].trim().split(/\s+/, 1)[0].toLowerCase();
+          activeFence = { character: opening[1][0], length: opening[1].length, language };
+          codeLines = [];
+          continue;
+        }
+
+        const heading = line.match(/^ {0,3}#{1,6}[\t ]+(.+?)[\t ]*#*[\t ]*$/);
+        if (heading) currentHeading = heading[1].trim();
+      }
+
+      if (activeFence?.language === "mermaid") collectDiagram(codeLines);
+    }
+  }
+  return diagrams;
+}
+
 const API_METHOD_PATTERN = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)[\t ]+(\/[^\s]+?)(?:[\t ]+(?:—|–|-)[\t ]+(.+?))?$/i;
 
 /**
@@ -855,7 +1128,9 @@ export function parseSpecKitProject({ name, files = [] }) {
   }
 
   const features = [...groups.entries()].map(([slug, documents], index) => {
-    const docs = Object.fromEntries(documents.map(document => [document.type, document.content]));
+    const docs = Object.fromEntries(documents
+      .filter(document => document.type !== "checklist" && document.type !== "contract")
+      .map(document => [document.type, document.content]));
     const spec = documents.find(document => document.type === "spec")?.content || "";
     const title = firstHeading(spec) || folderTitle(slug) || `Feature ${index + 1}`;
     const modified = documents.reduce((latest, document) => Math.max(latest, document.lastModified || 0), 0);
@@ -875,15 +1150,32 @@ export function parseSpecKitProject({ name, files = [] }) {
       docs,
       requirements: [],
       userStories: [],
-      tasks: []
+      clarifications: [],
+      tasks: [],
+      checklists: [],
+      contracts: []
     };
     const specDocument = feature.documents.find(document => document.type === "spec");
     const taskDocument = feature.documents.find(document => document.type === "tasks");
     if (specDocument) {
       feature.requirements = parseRequirements(specDocument, feature);
       feature.userStories = parseUserStories(specDocument, feature);
+      feature.clarifications = parseClarifications(specDocument, feature);
     }
     if (taskDocument) feature.tasks = parseTasks(taskDocument, feature);
+    feature.checklists = documents.filter(document => document.type === "checklist")
+      .map(document => parseChecklist(document, feature))
+      .sort((left, right) => Number(right.kind === "builtin") - Number(left.kind === "builtin") || compareText(left.path, right.path));
+    feature.contracts = documents.filter(document => document.type === "contract")
+      .map(document => ({
+        feature: feature.name,
+        featureSlug: feature.slug,
+        path: document.path,
+        format: contractFormat(document.path),
+        content: document.content,
+        source: sourceReference(document.path, 1)
+      }))
+      .sort((left, right) => compareText(left.path, right.path));
     const taskCount = feature.tasks.length;
     feature.progress = taskCount
       ? Math.round(feature.tasks.filter(task => task.completed).length / taskCount * 100)
@@ -894,8 +1186,15 @@ export function parseSpecKitProject({ name, files = [] }) {
   const constitution = findConstitution(normalizedFiles);
   const requirements = features.flatMap(feature => feature.requirements);
   const userStories = features.flatMap(feature => feature.userStories);
+  const clarifications = features.flatMap(feature => feature.clarifications);
   const tasks = features.flatMap(feature => feature.tasks);
-  return {
+  const checklists = features.flatMap(feature => feature.checklists);
+  const configuredWorkflows = normalizedFiles
+    .filter(file => /^\.specify\/workflows\/(?:[^/]+\/)*workflow\.ya?ml$/i.test(file.path))
+    .map(file => parseConfiguredWorkflow(file))
+    .filter(Boolean)
+    .sort((left, right) => compareText(left.path, right.path));
+  const project = {
     name: String(name || "Local project"),
     adapter: "spec-kit",
     ...(constitution ? {
@@ -907,6 +1206,11 @@ export function parseSpecKitProject({ name, files = [] }) {
     features,
     requirements,
     userStories,
-    tasks
+    clarifications,
+    tasks,
+    checklists,
+    configuredWorkflows
   };
+  project.workflowStages = buildWorkflowStages(project);
+  return project;
 }
