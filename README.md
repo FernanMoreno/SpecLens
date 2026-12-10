@@ -89,7 +89,9 @@ La guía oficial de instalación y uso de Spec Kit está en [github/spec-kit](ht
 
 ### Extensiones de Spec Kit
 
-SpecLens conserva el parsing de los artefactos estándar y añade una vista **Extension files** para leer y, en el preview local con permisos de escritura, editar archivos de texto que generan extensiones. Detecta automáticamente Improve en `specs/improves/` y agrupa como extensión genérica las salidas de texto guardadas en otras carpetas propias bajo `specs/`. Los documentos y notas dentro de carpetas de features no se mezclan con esas salidas. El adaptador de Improve también muestra `status`, `priority`, `planned_at`, categoría y dependencias cuando aparecen en el frontmatter. Los portales estáticos siguen siendo de solo lectura.
+SpecLens conserva el parsing de los artefactos estándar y añade una vista **Extension files** con un selector para consultar una extensión cada vez. Así, sus artefactos quedan separados y se pueden leer y, en el preview local con permisos de escritura, editar como archivos de texto. La lista combina las salidas detectadas con las extensiones instaladas que aparecen en `.specify/extensions.yml`; una extensión instalada sigue visible aunque aún no haya generado archivos.
+
+Improve se detecta automáticamente en `specs/improves/`. Su adaptador muestra `status`, `priority`, `planned_at`, categoría y dependencias cuando aparecen en el frontmatter. Las salidas de texto en otras carpetas propias bajo `specs/` se agrupan por carpeta; los documentos y notas dentro de carpetas de features permanecen en las vistas estándar. Brownfield no declara una carpeta de salidas propia, así que sus artefactos habituales se siguen mostrando en las vistas estándar hasta que configures una ruta específica.
 
 Si una extensión escribe fuera de una carpeta propia bajo `specs/` (por ejemplo, dentro de una carpeta de feature), declara sus carpetas de salida en `.speclens.json`:
 
@@ -106,7 +108,7 @@ Si una extensión escribe fuera de una carpeta propia bajo `specs/` (por ejemplo
 }
 ```
 
-Los paths son relativos a la raíz del proyecto. SpecLens solo lee formatos de texto conocidos en esas carpetas y no ejecuta código de extensiones. Los archivos que no tengan adaptador se muestran como texto original y se agrupan bajo la extensión declarada; así se pueden añadir extensiones nuevas sin incorporarlas al parser principal. Para aportar vistas estructuradas, el código de la aplicación puede registrar un `ExtensionArtifactAdapter` con `registerExtensionAdapter`; el repositorio leído no puede cargar ni ejecutar adaptadores propios.
+Los paths son relativos a la raíz del proyecto. SpecLens solo lee formatos de texto conocidos en esas carpetas y no ejecuta código ni instaladores de extensiones. Los archivos que no tengan adaptador se muestran como texto original y se agrupan bajo la extensión declarada; así se pueden añadir extensiones nuevas sin incorporarlas al parser principal. La instalación automática de `preview` y `build` cubre las dependencias propias de SpecLens. Para aportar vistas estructuradas, el código de la aplicación puede registrar un `ExtensionArtifactAdapter` con `registerExtensionAdapter`; el repositorio leído no puede cargar ni ejecutar adaptadores propios. Los portales estáticos siguen siendo de solo lectura.
 
 ## CLI
 
