@@ -13,7 +13,8 @@ export const STATIC_ASSET_PATHS = Object.freeze([
   "sample-data.js",
   "project-data.js",
   "git-history.js",
-  "packages/core/index.js"
+  "packages/core/index.js",
+  "packages/core/extensions.js"
 ]);
 
 const allowedAssets = new Set(["index.html", ...STATIC_ASSET_PATHS]);
@@ -71,7 +72,7 @@ function readJsonBody(request) {
   });
 }
 
-async function saveProjectDocument({ request, response, url, projectRoot }) {
+async function saveProjectDocument({ request, response, url, projectRoot, extensions = [] }) {
   const hostName = url.hostname.toLowerCase();
   if (!["localhost", "127.0.0.1"].includes(hostName) || request.headers.origin !== url.origin) {
     sendJson(response, 403, { error: "Document edits are only accepted from this local SpecLens preview." });
@@ -94,7 +95,7 @@ async function saveProjectDocument({ request, response, url, projectRoot }) {
     return;
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)
-    || !isRecognizedSpecKitPath(payload.path)
+    || !isRecognizedSpecKitPath(payload.path, extensions)
     || typeof payload.content !== "string"
     || typeof payload.expectedContent !== "string") {
     sendJson(response, 400, { error: "A supported project-relative path, content, and expectedContent are required." });
@@ -152,6 +153,7 @@ async function saveProjectDocument({ request, response, url, projectRoot }) {
 export function createSpecLensServer({ root = appRoot, projectRoot = null, snapshot = null } = {}) {
   const staticRoot = path.resolve(root);
   const writableProjectRoot = projectRoot ? path.resolve(projectRoot) : null;
+  const projectExtensions = snapshot?.extensions || [];
   return http.createServer(async (request, response) => {
     let url;
     try {
@@ -162,7 +164,7 @@ export function createSpecLensServer({ root = appRoot, projectRoot = null, snaps
     }
 
     if (request.method === "POST" && url.pathname === "/api/documents/save") {
-      await saveProjectDocument({ request, response, url, projectRoot: writableProjectRoot });
+      await saveProjectDocument({ request, response, url, projectRoot: writableProjectRoot, extensions: projectExtensions });
       return;
     }
 

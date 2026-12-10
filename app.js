@@ -1,5 +1,6 @@
 import { sampleProject, docLabels } from "./sample-data.js";
 import { extractApiOperations, extractMermaidDiagrams, extractTraceabilityLinks, parseSpecKitProject, validateSpecKitProject } from "./packages/core/index.js";
+import { inferExtensionDefinitions, isSupportedExtensionTextPath, parseExtensionDefinitions, parseInstalledExtensions } from "./packages/core/extensions.js";
 import { isRecognizedSpecKitPath, readProjectSnapshot } from "./project-data.js";
 
 const app = globalThis.document?.querySelector("#app") || null;
@@ -26,6 +27,7 @@ export const state = {
   clarificationFeatureScope: "*",
   checklistFeatureScope: "*",
   contractFeatureScope: "*",
+  extensionScope: "",
   historyFeature: "*",
   historyDocument: "*",
   historyRevisionHash: "",
@@ -49,7 +51,8 @@ export const state = {
   sourceReturnPage: "",
   aboutOpen: false,
   dark: false,
-  toast: ""
+  toast: "",
+  errorNotice: null
 };
 
 function createInitialProject() {
@@ -707,7 +710,7 @@ function openSourceEditor(path, line = null) {
     showToast("Open a project with write access to edit its documents.");
     return false;
   }
-  if (!isRecognizedSpecKitPath(path)) return false;
+  if (!isRecognizedSpecKitPath(path, loadedSnapshot?.extensions || [])) return false;
   const file = sourceFile(path);
   if (!file) {
     showToast("This source is not part of the project snapshot. Restart the preview from the project folder.");
@@ -1151,7 +1154,7 @@ function sourcePage() {
 }
 
 function pageTitleFor(page) {
-  const labels = { overview: "Overview", constitution: "Constitution", features: "Features", stories: "User Stories", clarifications: "Clarifications", checklists: "Checklists", contracts: "Contracts & quickstart", workflow: "Workflow", tasks: "Tasks", traceability: "Traceability", requirements: "Requirements", architecture: "Diagrams", history: "History", source: "Project source", reader: currentFeature()?.name || "Feature" };
+  const labels = { overview: "Overview", constitution: "Constitution", features: "Features", stories: "User Stories", clarifications: "Clarifications", checklists: "Checklists", contracts: "Contracts & quickstart", extensions: "Extension artifacts", workflow: "Workflow", tasks: "Tasks", traceability: "Traceability", requirements: "Requirements", architecture: "Diagrams", history: "History", source: "Project source", reader: currentFeature()?.name || "Feature" };
   return labels[page] || "Overview";
 }
 
@@ -1163,11 +1166,11 @@ function sidebar() {
   const groups = [
     ["PROJECT", [["overview", "Overview", "overview"], ["constitution", "Constitution", "constitution"]]],
     ["DEFINE", [["features", "Features", "features"], ["stories", "User Stories", "file"], ["clarifications", "Clarifications", "spark"], ["requirements", "Requirements", "requirements"]]],
-    ["DELIVER", [["tasks", "Tasks", "check"], ["checklists", "Checklists", "check"], ["contracts", "Contracts", "file"], ["workflow", "Workflow", "workflow"]]],
-    ["REVIEW", [["traceability", "Traceability", "traceability"], ["architecture", "Diagrams", "architecture"], ["history", "History", "history"]]]
+    ["DELIVER", [["tasks", "Tasks", "check"], ["checklists", "Checklists", "check"], ["contracts", "Contracts", "file", "Schemas and integration guides"], ["workflow", "Workflow", "workflow"]]],
+    ["REVIEW", [["traceability", "Traceability", "traceability", "Follow cited IDs to their source lines"], ["extensions", "Extension files", "file", "Browse outputs from installed extensions"], ["architecture", "Diagrams", "architecture"], ["history", "History", "history"]]]
   ];
   const activePage = page => state.page === page || (state.page === "reader" && page === "features");
-  const nav = groups.map(([group, links]) => `<div class="nav-group"><div class="nav-caption">${group}</div>${links.map(([page, label, glyph]) => `<button class="nav-link ${activePage(page) ? "active" : ""}" data-page="${page}" aria-label="${escapeHtml(label)}" ${activePage(page) ? 'aria-current="page"' : ""}>${icon(glyph, 18)}<span>${escapeHtml(label)}</span>${page === "requirements" ? `<span class="nav-count">${getRequirements().length}</span>` : page === "stories" ? `<span class="nav-count">${getStories().length}</span>` : ""}</button>`).join("")}</div>`).join("");
+  const nav = groups.map(([group, links]) => `<div class="nav-group"><div class="nav-caption">${group}</div>${links.map(([page, label, glyph, description]) => `<button class="nav-link ${activePage(page) ? "active" : ""}" data-page="${page}" aria-label="${escapeHtml(label)}" ${description ? `title="${escapeHtml(description)}" aria-describedby="nav-help-${page}"` : ""} ${activePage(page) ? 'aria-current="page"' : ""}>${icon(glyph, 18)}<span>${escapeHtml(label)}</span>${page === "requirements" ? `<span class="nav-count">${getRequirements().length}</span>` : page === "stories" ? `<span class="nav-count">${getStories().length}</span>` : page === "extensions" ? `<span class="nav-count">${state.project.extensionArtifacts?.length || 0}</span>` : ""}${description ? `<small class="nav-description" id="nav-help-${page}">${escapeHtml(description)}</small>` : ""}</button>`).join("")}</div>`).join("");
   return `<aside class="sidebar">
     <div class="brand"><img class="brand-mark" src="speclens-mark.svg" alt="" aria-hidden="true"><span class="brand-wordmark">Spec<span class="brand-light">Lens</span></span><span class="version">PREVIEW</span></div>
     <div class="project-switch"><span class="project-avatar">${escapeHtml(state.project.name.slice(0, 1).toUpperCase())}</span><span class="project-switch-copy"><strong>${escapeHtml(state.project.name)}</strong><small>${escapeHtml(state.project.source || "Local project")}</small></span></div>
@@ -1265,6 +1268,92 @@ function featuresPage() {
   const featureCount = state.project.features.length;
   const documentTypeCount = Object.keys(docLabels).length;
   return `<main class="page-content"><div class="page-intro simple-intro"><div><h1>Features</h1><p>Open a feature to read its source documents and extracted requirements.</p></div></div><div class="feature-index-list">${state.project.features.map(featureIndexRow).join("")}</div><details class="document-map-disclosure"><summary class="document-map-disclosure-summary"><span class="document-map-disclosure-copy"><strong>Document coverage</strong><small>Compare which source files SpecLens found for each feature.</small></span><span class="document-map-disclosure-count">${documentTypeCount} artifact types · ${featureCount} features</span>${icon("chevron", 17)}</summary>${renderDocumentMap(state.project)}</details></main>`;
+}
+
+export function renderExtensionArtifactsPage(project = state.project) {
+  const artifacts = project?.extensionArtifacts || [];
+  const definitionMap = new Map((Array.isArray(project?.extensions) ? project.extensions : []).map(extension => [extension.id, extension]));
+  for (const installed of project?.installedExtensions || []) {
+    if (installed.id === "improve" && !definitionMap.has("improve")) {
+      definitionMap.set("improve", { id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+    } else if (!definitionMap.has(installed.id)) {
+      definitionMap.set(installed.id, { id: installed.id, name: installed.name || installed.id, paths: [], adapter: "generic", installedOnly: true });
+    }
+  }
+  const definitions = [...definitionMap.values()];
+  const installedIds = new Set((project?.installedExtensions || []).map(extension => extension.id));
+  const editState = editApiEnabled ? "EDITABLE" : "READ ONLY";
+  const unassignedScope = "__speclens-unassigned__";
+  const extensionGroups = new Map(definitions.map(extension => [extension.id, {
+    id: extension.id,
+    name: extension.name || extension.id,
+    artifacts: [],
+    unassigned: false,
+    installed: installedIds.has(extension.id),
+    adapter: extension.adapter || "generic"
+  }]));
+  const unassignedArtifacts = [];
+  for (const artifact of artifacts) {
+    const extensionId = artifact.extensionId || "unclassified";
+    if (extensionId === "unclassified") {
+      unassignedArtifacts.push(artifact);
+      continue;
+    }
+    if (!extensionGroups.has(extensionId)) {
+      extensionGroups.set(extensionId, {
+        id: extensionId,
+        name: artifact.extensionName || extensionId,
+        artifacts: [],
+        unassigned: false,
+        installed: installedIds.has(extensionId),
+        adapter: "generic"
+      });
+    }
+    extensionGroups.get(extensionId).artifacts.push(artifact);
+  }
+
+  const groups = [...extensionGroups.values()];
+  if (unassignedArtifacts.length) {
+    groups.push({ id: unassignedScope, name: "Unassigned", artifacts: unassignedArtifacts, unassigned: true });
+  }
+  const selectedGroup = groups.find(group => group.id === state.extensionScope) || null;
+  const hasSelection = Boolean(selectedGroup);
+  const selection = groups.length
+    ? `<section class="extension-artifact-browser" aria-label="Browse extension artifacts"><label for="extension-artifact-scope">Choose an extension</label><select id="extension-artifact-scope" data-extension-scope><option value="" ${hasSelection ? "" : "selected"} disabled>Select an extension…</option>${groups.map(group => `<option value="${escapeHtml(group.id)}" ${group.id === selectedGroup?.id ? "selected" : ""}>${escapeHtml(group.name)} · ${group.artifacts.length}</option>`).join("")}</select><p>Only artifacts from the selected extension are shown. Installed extensions stay listed even before they create outputs.</p></section>`
+    : "";
+
+  if (!groups.length) {
+    return `<main class="page-content extension-artifacts-page"><div class="page-intro simple-intro"><div><div class="eyebrow">EXTENSION OUTPUT</div><h1>Extension artifacts</h1><p>Read and edit text outputs from Spec Kit extensions without requiring a parser for each format.</p></div><span class="subtle-tag">${editState}</span></div><section class="extension-artifact-empty"><div class="artifact-empty-mark">${icon("file", 21)}</div><h2>No extension outputs found</h2><p>Improve is discovered in <code>specs/improves/</code>. Other extensions are grouped automatically from their own text-output folders under <code>specs/</code>. Declare outputs stored inside a feature folder or elsewhere in <code>.speclens.json</code>.</p></section></main>`;
+  }
+
+  if (!hasSelection) {
+    const prompt = artifacts.length || groups.some(group => group.installed)
+      ? `<section class="extension-artifact-select-prompt"><div class="artifact-empty-mark">${icon("features", 21)}</div><h2>Select an extension to browse its artifacts</h2><p>Each extension stays in its own view, so its outputs and adapter metadata are easy to tell apart.</p></section>`
+      : `<section class="extension-artifact-empty"><div class="artifact-empty-mark">${icon("file", 21)}</div><h2>No extension outputs found</h2><p>Improve is discovered in <code>specs/improves/</code>. Other extensions are grouped automatically from their own text-output folders under <code>specs/</code>. Declare outputs stored inside a feature folder or elsewhere in <code>.speclens.json</code>.</p></section>`;
+    return `<main class="page-content extension-artifacts-page"><div class="page-intro simple-intro"><div><div class="eyebrow">EXTENSION OUTPUT</div><h1>Extension artifacts</h1><p>Choose an extension first. Its text outputs stay grouped together and remain editable.</p></div><span class="subtle-tag">${editState}</span></div>${selection}${prompt}</main>`;
+  }
+
+  const selectedArtifacts = selectedGroup.artifacts;
+  const cards = selectedArtifacts.map(artifact => {
+    const markdown = ["md", "markdown"].includes(artifact.format);
+    const body = markdown
+      ? `<article class="markdown-reader extension-artifact-content">${renderMarkdown(artifact.content)}</article>`
+      : renderSourceText(artifact.content);
+    const metadata = [
+      artifact.status ? `<span class="extension-artifact-tag status-${escapeHtml(artifact.status.toLowerCase())}">${escapeHtml(artifact.status)}</span>` : "",
+      artifact.priority ? `<span class="extension-artifact-tag">Priority ${escapeHtml(artifact.priority)}</span>` : "",
+      artifact.category ? `<span class="extension-artifact-tag">${escapeHtml(artifact.category)}</span>` : ""
+    ].filter(Boolean).join("");
+    const dependencies = artifact.depends?.length
+      ? `<div class="extension-artifact-dependencies"><strong>Depends on</strong><span>${artifact.depends.map(escapeHtml).join(" · ")}</span></div>`
+      : "";
+    return `<article class="extension-artifact-card"><header class="extension-artifact-heading"><div><span class="eyebrow">${escapeHtml(artifact.extensionName)}</span><h2>${escapeHtml(artifact.title)}</h2></div><div class="extension-artifact-actions"><span class="extension-adapter-tag">${escapeHtml(artifact.adapterLabel)} adapter</span>${editSourceControl(artifact.path, 1, "Edit artifact")}</div></header><div class="extension-artifact-meta">${metadata}<span class="extension-artifact-tag">${escapeHtml(artifact.format.toUpperCase())}</span><code>${escapeHtml(artifact.path)}</code></div>${artifact.plannedAt ? `<p class="extension-artifact-planned">Audited at <code>${escapeHtml(artifact.plannedAt)}</code></p>` : ""}${dependencies}<details class="extension-artifact-details"><summary>Read artifact</summary>${body}</details></article>`;
+  }).join("");
+
+  const selectedContent = selectedArtifacts.length
+    ? `<div class="extension-artifact-list">${cards}</div>`
+    : `<section class="extension-artifact-empty"><div class="artifact-empty-mark">${icon("file", 21)}</div><h2>No artifacts found for ${escapeHtml(selectedGroup.name)}</h2><p>${selectedGroup.adapter === "improve" ? `Improve prompts appear here when generated under <code>specs/improves/</code>. No prompts were found in that folder.` : selectedGroup.installed ? `Spec Kit reports ${escapeHtml(selectedGroup.name)} as installed, but it does not declare a separate output folder. Its files stay in the standard Spec Kit views unless you map them in <code>.speclens.json</code>.` : `No matching text outputs were discovered in this extension’s declared folders. Add a mapping in <code>.speclens.json</code> if its outputs are stored elsewhere.`}</p></section>`;
+  return `<main class="page-content extension-artifacts-page"><div class="page-intro simple-intro"><div><div class="eyebrow">EXTENSION OUTPUT</div><h1>Extension artifacts</h1><p>Browse and edit one extension at a time. Raw text is available for every artifact, with structured fields when an adapter is available.</p></div><span class="subtle-tag">${editState}</span></div>${selection}<section class="extension-artifact-selection"><div><span class="eyebrow">SELECTED EXTENSION</span><h2>${escapeHtml(selectedGroup.name)}</h2><p>${selectedArtifacts.length} ${selectedArtifacts.length === 1 ? "artifact" : "artifacts"}${selectedGroup.installed ? " · installed in Spec Kit" : " · discovered by output path"}${selectedGroup.adapter === "improve" ? " · Improve adapter" : ""}${selectedGroup.unassigned ? " · files without an extension mapping" : ""}</p></div></section>${selectedContent}</main>`;
 }
 
 function focusPageStart() {
@@ -1477,7 +1566,7 @@ function requirementDialog(id) {
 
 function aboutDialog() {
   if (!state.aboutOpen) return "";
-  return `<div class="modal-backdrop about-backdrop" data-about-backdrop><section class="about-dialog" role="dialog" aria-modal="true" aria-labelledby="about-title"><span class="about-dialog-mark">${icon("spark", 22)}</span><div class="eyebrow">A VISUAL COMPANION FOR SPEC KIT</div><h2 id="about-title">Understand the work your specs describe.</h2><p>SpecLens reads the Spec Kit artifacts already in your project and brings features, requirements, user stories, tasks, checklists, contracts, and links between them into one navigable workspace.</p><div class="about-dialog-points"><div><strong>Source first</strong><span>Every view points back to the Markdown or contract file that produced it.</span></div><div><strong>Edit in context</strong><span>In local preview, edit the source from its visual page and save it to the project.</span></div><div><strong>Evidence stays honest</strong><span>SpecLens displays what is present; it does not claim that a Spec Kit command ran or that a review passed.</span></div></div><button class="primary-button" data-action="close-about">Back to the project</button></section></div>`;
+  return `<div class="modal-backdrop about-backdrop" data-about-backdrop><section class="about-dialog" role="dialog" aria-modal="true" aria-labelledby="about-title" tabindex="-1"><span class="about-dialog-mark">${icon("spark", 22)}</span><div class="eyebrow">A VISUAL COMPANION FOR SPEC KIT</div><h2 id="about-title">Understand the work your specs describe.</h2><p>SpecLens reads the Spec Kit artifacts already in your project and brings features, requirements, user stories, tasks, checklists, contracts, and links between them into one navigable workspace.</p><div class="about-dialog-points"><div><strong>Source first</strong><span>Every view points back to the Markdown or contract file that produced it.</span></div><div><strong>Edit in context</strong><span>In local preview, edit the source from its visual page and save it to the project.</span></div><div><strong>Follow a requirement</strong><span>Open Traceability to see which stories and tasks cite an ID, then open its source line.</span></div><div><strong>Review technical files</strong><span>Contracts groups API guidance and schema files by feature; it displays their source without claiming schema validation.</span></div><div><strong>Browse extension outputs</strong><span>Extension files keeps each tool’s outputs in a separate view, with raw text editing and optional structured adapters.</span></div><div><strong>Evidence stays honest</strong><span>SpecLens displays what is present; it does not claim that a Spec Kit command ran or that a review passed.</span></div></div><button class="primary-button" data-action="close-about">Back to the project</button></section></div>`;
 }
 
 const MODEL_NODE_WIDTH = 224;
@@ -1772,6 +1861,7 @@ function historyPage() {
 function pageBody() {
   switch (state.page) {
     case "features": return featuresPage();
+    case "extensions": return renderExtensionArtifactsPage();
     case "stories": return renderUserStoriesPage();
     case "clarifications": return renderClarificationsPage();
     case "checklists": return renderChecklistsPage();
@@ -1791,10 +1881,10 @@ function pageBody() {
 
 const NAVIGATION_HISTORY_KEY = "speclensNavigation";
 const NAVIGATION_PAGES = new Set([
-  "overview", "features", "stories", "clarifications", "checklists", "contracts", "workflow",
+  "overview", "features", "stories", "clarifications", "checklists", "contracts", "extensions", "workflow",
   "tasks", "reader", "source", "constitution", "requirements", "traceability", "architecture", "history"
 ]);
-const NAVIGATION_FIELDS = ["page", "featureSlug", "doc", "selectedRequirement", "sourceLine", "sourcePath", "sourceReturnPage"];
+const NAVIGATION_FIELDS = ["page", "featureSlug", "doc", "selectedRequirement", "sourceLine", "sourcePath", "sourceReturnPage", "extensionScope"];
 let navigationHistoryInitialized = false;
 let navigationRestoreInProgress = false;
 let lastNavigationSignature = "";
@@ -1825,6 +1915,7 @@ function restoreNavigationState(navigation) {
   state.sourceLine = Number.isInteger(Number(navigation.sourceLine)) && Number(navigation.sourceLine) > 0 ? Number(navigation.sourceLine) : null;
   state.sourcePath = typeof navigation.sourcePath === "string" ? navigation.sourcePath : "";
   state.sourceReturnPage = NAVIGATION_PAGES.has(navigation.sourceReturnPage) ? navigation.sourceReturnPage : "";
+  state.extensionScope = typeof navigation.extensionScope === "string" ? navigation.extensionScope : "";
   state.query = "";
   state.aboutOpen = false;
   state.toast = "";
@@ -1879,6 +1970,8 @@ function syncFeatureDocumentTabs(revealCurrent = true) {
   const leftButton = shell?.querySelector('[data-doc-scroll="left"]');
   const rightButton = shell?.querySelector('[data-doc-scroll="right"]');
   if (!shell || !tabs || !leftButton || !rightButton) return;
+  tabs.setAttribute("aria-label", "Feature documents. Use Control+Alt+Left or Right Arrow to switch documents.");
+  tabs.setAttribute("aria-keyshortcuts", "Control+Alt+ArrowLeft Control+Alt+ArrowRight");
 
   shell.classList.remove("is-overflowing");
   const isOverflowing = tabs.scrollWidth > tabs.clientWidth + 1;
@@ -1938,7 +2031,8 @@ function render() {
   const themeColor = globalThis.document.querySelector('meta[name="theme-color"]');
   if (themeColor) themeColor.content = state.dark ? "#142630" : "#f3f6f7";
   globalThis.document.body.classList.toggle("dark", state.dark);
-  app.innerHTML = `<a class="skip-link" href="#main-content">Skip to main content</a>${sidebar()}<div class="app-main">${header()}${pageBody()}</div>${state.toast ? `<div class="toast" role="status">${icon("check", 16)}${escapeHtml(state.toast)}</div>` : ""}${aboutDialog()}`;
+  const errorNotice = state.errorNotice ? `<div class="toast toast-error" role="alert"><span>${escapeHtml(state.errorNotice.message)}</span><button type="button" class="toast-action" data-action="retry-project">${escapeHtml(state.errorNotice.actionLabel)}</button><button type="button" class="toast-dismiss" data-action="dismiss-error" aria-label="Dismiss error">${icon("close", 15)}</button></div>` : "";
+  app.innerHTML = `<a class="skip-link" href="#main-content">Skip to main content</a>${sidebar()}<div class="app-main">${header()}${pageBody()}</div>${state.toast ? `<div class="toast" role="status">${icon("check", 16)}${escapeHtml(state.toast)}</div>` : ""}${errorNotice}${aboutDialog()}`;
   syncFeatureDocumentTabs();
   syncDiagramTabs();
   void renderActiveDiagram();
@@ -1967,7 +2061,7 @@ function render() {
     }
     state.editorNeedsFocus = false;
   }
-  if (state.aboutOpen) app.querySelector('[data-action="close-about"]')?.focus();
+  if (state.aboutOpen) app.querySelector(".about-dialog")?.focus({ preventScroll: true });
   syncBrowserNavigation();
 }
 
@@ -1980,6 +2074,7 @@ function allSearchItems() {
     }
   }
   for (const req of getRequirements()) items.push({ title: req.id, detail: `${req.feature} · ${req.description}`, featureSlug: req.featureSlug, page: "requirements", requirement: req.id });
+  for (const artifact of state.project.extensionArtifacts || []) items.push({ title: artifact.title, detail: `${artifact.extensionName} · ${artifact.path}`, page: "extensions" });
   items.push({ title: "Project Constitution", detail: "Project principles", page: "constitution" });
   return items;
 }
@@ -2012,9 +2107,30 @@ function openSearchResult(index) {
 }
 
 function showToast(message) {
+  state.errorNotice = null;
   state.toast = message;
   render();
   setTimeout(() => { if (state.toast === message) { state.toast = ""; render(); } }, 2800);
+}
+
+function showProjectError(error, context = "folder") {
+  const detail = typeof error === "string" ? error : error?.message || "";
+  const errorName = typeof error === "object" ? error?.name : "";
+  let message = "SpecLens could not read the project. Check that the folder is accessible and contains readable Spec Kit files, then try again.";
+  if (errorName === "NotAllowedError" || errorName === "SecurityError") {
+    message = "Folder access was denied. Allow access in the browser prompt, then choose the project folder again.";
+  } else if (detail.startsWith(".speclens.json")) {
+    message = `${detail} Correct the project mapping, then open the folder again.`;
+  } else if (detail.startsWith("Installed Spec Kit extensions")) {
+    message = `${detail} Correct .specify/extensions.yml, then open the folder again.`;
+  } else if (detail.startsWith(".specify/extensions.yml")) {
+    message = `${detail} Correct the extension list, then open the folder again.`;
+  } else if (context === "files" && detail) {
+    message = `${detail} Choose a folder with supported Spec Kit files, or correct its extension mappings.`;
+  }
+  state.toast = "";
+  state.errorNotice = { message, actionLabel: context === "files" ? "Choose folder" : "Try again" };
+  render();
 }
 
 export async function parseProject(files) {
@@ -2022,27 +2138,60 @@ export async function parseProject(files) {
   if (!selected.length) return null;
   const firstPath = (selected[0].webkitRelativePath || selected[0].name || "Local project").replace(/\\/g, "/");
   const rootName = firstPath.split("/")[0] || "Local project";
+  const configFile = selected.find(file => {
+    const fullPath = (file.webkitRelativePath || file.name || "").replace(/\\/g, "/");
+    const segments = fullPath.split("/");
+    const relativePath = segments.length > 1 ? segments.slice(1).join("/") : fullPath;
+    return relativePath.toLowerCase() === ".speclens.json";
+  });
+  let extensions = [];
+  let installedExtensions = [];
+  try {
+    extensions = parseExtensionDefinitions(configFile ? await configFile.text() : "");
+    const installedConfigFile = selected.find(file => {
+      const fullPath = (file.webkitRelativePath || file.name || "").replace(/\\/g, "/");
+      const segments = fullPath.split("/");
+      const relativePath = segments.length > 1 ? segments.slice(1).join("/") : fullPath;
+      return relativePath.toLowerCase() === ".specify/extensions.yml";
+    });
+    installedExtensions = parseInstalledExtensions(installedConfigFile ? await installedConfigFile.text() : "");
+  } catch (error) {
+    showProjectError(error, "files");
+    return null;
+  }
+  const projectPaths = selected.map(file => {
+    const fullPath = (file.webkitRelativePath || file.name).replace(/\\/g, "/");
+    const segments = fullPath.split("/");
+    return segments.length > 1 ? segments.slice(1).join("/") : fullPath;
+  });
+  extensions = inferExtensionDefinitions(projectPaths.map(path => ({ path, content: "" })), extensions);
   const projectFiles = await Promise.all(selected.map(async file => {
     const fullPath = (file.webkitRelativePath || file.name).replace(/\\/g, "/");
     const segments = fullPath.split("/");
     const relativePath = segments.length > 1 ? segments.slice(1).join("/") : fullPath;
-    if (!isRecognizedSpecKitPath(relativePath)) return null;
+    if ([".speclens.json", ".specify/extensions.yml"].includes(relativePath.toLowerCase())
+      || !isRecognizedSpecKitPath(relativePath, extensions)) return null;
     return {
       path: relativePath,
       content: await file.text(),
       ...(Number.isFinite(file.lastModified) ? { lastModified: file.lastModified } : {})
     };
   }));
-  loadedSnapshot = { name: rootName, files: projectFiles.filter(Boolean) };
+  loadedSnapshot = { name: rootName, files: projectFiles.filter(Boolean), extensions, installedExtensions };
   return parseProjectSnapshot(loadedSnapshot);
 }
 
 export function parseProjectSnapshot(snapshot) {
-  const model = parseSpecKitProject({ name: snapshot.name, files: snapshot.files });
+  const model = parseSpecKitProject({
+    name: snapshot.name,
+    files: snapshot.files,
+    extensions: snapshot.extensions || [],
+    installedExtensions: snapshot.installedExtensions || []
+  });
   return {
     ...model,
     ...(snapshot.history !== undefined ? { history: snapshot.history } : {}),
-    source: model.features.length ? "Local Spec Kit project" : "Local Markdown project",
+    source: model.features.length || model.installedExtensions.length ? "Local Spec Kit project" : model.extensionArtifacts.length ? "Local extension artifacts" : "Local Markdown project",
     features: model.features.map(feature => ({
       ...feature,
       updated: Number.isFinite(feature.lastModified) ? `File date ${formatDate(feature.lastModified)}` : "Current workspace"
@@ -2056,6 +2205,7 @@ function activateProject(project, { directoryHandle = null, fileHandles = new Ma
   activeProjectWriteMode = directoryHandle ? "browser" : writeMode;
   editApiEnabled = activeProjectWriteMode !== "readonly";
   state.project = project;
+  state.errorNotice = null;
   state.page = "overview";
   state.featureSlug = project.features[0]?.slug || "";
   state.traceabilityFeature = project.features[0]?.slug || "*";
@@ -2067,6 +2217,7 @@ function activateProject(project, { directoryHandle = null, fileHandles = new Ma
   state.clarificationFeatureScope = "*";
   state.checklistFeatureScope = "*";
   state.contractFeatureScope = "*";
+  state.extensionScope = "";
   state.historyFeature = "*";
   state.historyDocument = "*";
   state.historyRevisionHash = "";
@@ -2077,16 +2228,23 @@ function activateProject(project, { directoryHandle = null, fileHandles = new Ma
   state.query = "";
   state.selectedRequirement = null;
   render();
-  showToast(`Loaded ${project.features.length} feature${project.features.length === 1 ? "" : "s"} from ${project.name}.`);
+  const loadedKinds = [
+    project.features.length ? `${project.features.length} feature${project.features.length === 1 ? "" : "s"}` : "",
+    project.extensionArtifacts?.length ? `${project.extensionArtifacts.length} extension artifact${project.extensionArtifacts.length === 1 ? "" : "s"}` : ""
+  ].filter(Boolean).join(" and ");
+  showToast(`Loaded ${loadedKinds || "project"} from ${project.name}.`);
 }
 
-function shouldReadProjectDirectory(pathSegments, name) {
+function shouldReadProjectDirectory(pathSegments, name, extensions = []) {
+  if ([".git", "node_modules"].includes(name.toLowerCase())) return false;
+  const candidatePath = [...pathSegments, name].join("/");
+  const loweredCandidatePath = candidatePath.toLowerCase();
+  const configuredPathMatch = extensions.some(extension => extension.paths.some(root =>
+    root.toLowerCase() === loweredCandidatePath || root.toLowerCase().startsWith(`${loweredCandidatePath}/`) || loweredCandidatePath.startsWith(`${root.toLowerCase()}/`)
+  ));
+  if (configuredPathMatch) return true;
   if (!pathSegments.length) return name === "specs" || name === ".specify";
-  if (pathSegments[0] === "specs") {
-    if (pathSegments.length === 1) return true;
-    return ["contracts", "checklists"].includes(pathSegments[2])
-      || (pathSegments.length === 2 && ["contracts", "checklists"].includes(name));
-  }
+  if (pathSegments[0] === "specs") return true;
   if (pathSegments[0] === ".specify") {
     if (pathSegments.length === 1) return name === "memory" || name === "workflows";
     return pathSegments[1] === "workflows";
@@ -2097,13 +2255,26 @@ function shouldReadProjectDirectory(pathSegments, name) {
 async function readProjectDirectory(directoryHandle) {
   const files = [];
   const fileHandles = new Map();
+  let extensions = [];
+  let installedExtensions = [];
+  try {
+    const configHandle = await directoryHandle.getFileHandle(".speclens.json");
+    extensions = parseExtensionDefinitions(await (await configHandle.getFile()).text());
+  } catch (error) {
+    if (error?.name !== "NotFoundError") throw error;
+  }
   const visit = async (directory, pathSegments = []) => {
     for await (const [name, entry] of directory.entries()) {
       const currentSegments = [...pathSegments, name];
       const relativePath = currentSegments.join("/");
       if (entry.kind === "directory") {
-        if (shouldReadProjectDirectory(pathSegments, name)) await visit(entry, currentSegments);
-      } else if (isRecognizedSpecKitPath(relativePath)) {
+        if (shouldReadProjectDirectory(pathSegments, name, extensions)) await visit(entry, currentSegments);
+      } else if (relativePath.toLowerCase() === ".specify/extensions.yml") {
+        const file = await entry.getFile();
+        installedExtensions = parseInstalledExtensions(await file.text());
+      } else if (relativePath.toLowerCase() !== ".speclens.json"
+        && (isRecognizedSpecKitPath(relativePath, extensions)
+          || (relativePath.toLowerCase().startsWith("specs/") && isSupportedExtensionTextPath(relativePath)))) {
         const file = await entry.getFile();
         files.push({ path: relativePath, content: await file.text(), lastModified: file.lastModified });
         fileHandles.set(relativePath, entry);
@@ -2111,7 +2282,8 @@ async function readProjectDirectory(directoryHandle) {
     }
   };
   await visit(directoryHandle);
-  return { snapshot: { name: directoryHandle.name || "Local project", files }, fileHandles };
+  extensions = inferExtensionDefinitions(files, extensions);
+  return { snapshot: { name: directoryHandle.name || "Local project", files, extensions, installedExtensions }, fileHandles };
 }
 
 async function openProjectDirectory() {
@@ -2128,15 +2300,15 @@ async function openProjectDirectory() {
     }
     const { snapshot, fileHandles } = await readProjectDirectory(directoryHandle);
     const project = parseProjectSnapshot(snapshot);
-    if (!project.features.length && !project.constitution) {
-      showToast("No recognized Spec Kit documents were found in that folder.");
+    if (!project.features.length && !project.constitution && !project.extensionArtifacts.length && !project.installedExtensions?.length) {
+      showToast("No supported project or extension artifacts were found in that folder.");
       return;
     }
     loadedSnapshot = snapshot;
     activateProject(project, { directoryHandle, fileHandles });
   } catch (error) {
     if (error?.name === "AbortError") return;
-    showToast(`Could not open project folder: ${error.message}`);
+    showProjectError(error);
   }
 }
 
@@ -2189,6 +2361,14 @@ if (app) app.addEventListener("click", async event => {
   }
   if (target.dataset.action === "theme") { state.dark = !state.dark; render(); return; }
   if (target.dataset.action === "about") { state.aboutOpen = true; render(); return; }
+  if (target.dataset.action === "dismiss-error") { state.errorNotice = null; render(); return; }
+  if (target.dataset.action === "retry-project") {
+    state.errorNotice = null;
+    render();
+    if (typeof globalThis.showDirectoryPicker === "function") void openProjectDirectory();
+    else folderInput?.click();
+    return;
+  }
   if (target.dataset.action === "close-about") { state.aboutOpen = false; render(); app.querySelector('[data-action="about"]')?.focus(); return; }
   if (target.dataset.action === "edit-source") {
     if (openSourceEditor(target.dataset.editorPath, Number(target.dataset.editorLine))) render();
@@ -2355,6 +2535,10 @@ if (app) app.addEventListener("input", event => {
 });
 
 if (app) app.addEventListener("change", event => {
+  if (event.target.matches("[data-extension-scope]")) {
+    state.extensionScope = event.target.value;
+    render();
+  }
   if (event.target.matches("[data-feature-document]")) {
     state.doc = event.target.value;
     state.sourceLine = null;
@@ -2402,6 +2586,23 @@ if (app) app.addEventListener("change", event => {
 });
 
 if (app) app.addEventListener("keydown", event => {
+  const editingField = event.target.closest?.("input, textarea, select, [contenteditable='true'], [role='textbox']");
+  if (state.page === "reader" && !state.editorPath && !state.aboutOpen && !editingField
+    && event.ctrlKey && event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) {
+    const tabs = [...app.querySelectorAll("[data-feature-doc-tabs] [data-doc]")];
+    const currentIndex = tabs.findIndex(tab => tab.getAttribute("aria-current") === "page");
+    if (tabs.length > 1) {
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      const nextIndex = (Math.max(0, currentIndex) + direction + tabs.length) % tabs.length;
+      event.preventDefault();
+      state.doc = tabs[nextIndex].dataset.doc;
+      state.sourceLine = null;
+      state.sourcePath = "";
+      render();
+      app.querySelectorAll("[data-feature-doc-tabs] [data-doc]")[nextIndex]?.focus({ preventScroll: true });
+    }
+    return;
+  }
   const diagramTab = event.target.closest?.("[data-diagram-tab]");
   if (diagramTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
     const tabs = [...app.querySelectorAll("[data-diagram-tab]")];
@@ -2463,8 +2664,8 @@ globalThis.addEventListener?.("popstate", handleBrowserBackForward);
 if (folderInput) folderInput.addEventListener("change", async event => {
   const project = await parseProject(event.target.files);
   if (!project) return;
-  if (!project.features.length && !project.constitution) {
-    showToast("No recognized Spec Kit documents found. Showing the example project.");
+  if (!project.features.length && !project.constitution && !project.extensionArtifacts.length && !project.installedExtensions?.length) {
+    showProjectError("No supported project or extension artifacts found.", "files");
     return;
   }
   activateProject(project);

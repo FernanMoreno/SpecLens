@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as appModule from "../app.js";
-import { extractMarkdownHeadings, filterRequirements, getDataModelDiagramLayout, getRequirements, getStories, getStoryRelatedRequirements, getTaskStats, getTraceabilityGraph, getTraceabilityLinks, getValidationIssues, openSourceLocation, openValidationLocation, parseProject, parseProjectSnapshot, renderArchitecturePage, renderHistoryPage, renderMarkdown, renderTraceabilityPage, renderValidationPanel, state } from "../app.js";
+import { extractMarkdownHeadings, filterRequirements, getDataModelDiagramLayout, getRequirements, getStories, getStoryRelatedRequirements, getTaskStats, getTraceabilityGraph, getTraceabilityLinks, getValidationIssues, openSourceLocation, openValidationLocation, parseProject, parseProjectSnapshot, renderArchitecturePage, renderExtensionArtifactsPage, renderHistoryPage, renderMarkdown, renderTraceabilityPage, renderValidationPanel, state } from "../app.js";
 import { extractApiOperations, extractDataModelDiagrams, extractMermaidDiagrams, parseSpecKitProject } from "../packages/core/index.js";
 
 test("parses an embedded project snapshot with the same source-backed model as folder loading", () => {
@@ -603,7 +603,15 @@ test("loads Spec Kit feature files and constitution from selected local files", 
     file("specs/001-checkout/checklists/requirements.md", "# Requirements\n\n- [ ] Confirm scope"),
     file("specs/001-checkout/contracts/openapi.yaml", "openapi: 3.1.0"),
     file(".specify/workflows/speckit/workflow.yml", "steps:\n  - id: specify\n    command: speckit.specify"),
-    file("specs/001-checkout/contracts/ignored.xml", "not in allowlist")
+    file("specs/001-checkout/contracts/ignored.xml", "not in allowlist"),
+    file("specs/001-checkout/notes.md", "Feature-local note is not an extension output."),
+    file("specs/improves/001-audit.md", "# Improve prompt"),
+    file("specs/quality-review/summary.txt", "Generic extension output."),
+    file(".speclens.json", JSON.stringify({
+      version: 1,
+      extensions: [{ id: "custom-audit", name: "Custom audit", paths: ["reports/audit"] }]
+    })),
+    file("reports/audit/findings.json", "{\"status\":\"open\"}")
   ]);
 
   assert.equal(project.name, "Shop");
@@ -619,6 +627,80 @@ test("loads Spec Kit feature files and constitution from selected local files", 
   assert.equal(project.features[0].checklists[0].path, "specs/001-checkout/checklists/requirements.md");
   assert.equal(project.configuredWorkflows[0].steps[0].id, "specify");
   assert.equal(project.features[0].documents.some(document => document.path.endsWith("ignored.xml")), false);
+  assert.deepEqual(project.extensionArtifacts.map(artifact => [artifact.extensionId, artifact.path]), [
+    ["custom-audit", "reports/audit/findings.json"],
+    ["improve", "specs/improves/001-audit.md"],
+    ["quality-review", "specs/quality-review/summary.txt"]
+  ]);
+  assert.doesNotMatch(JSON.stringify(project.extensionArtifacts), /Feature-local note/);
+});
+
+test("keeps invalid extension mappings visible with recovery guidance", async () => {
+  const previousNotice = state.errorNotice;
+  const previousToast = state.toast;
+  const invalidConfig = {
+    name: ".speclens.json",
+    webkitRelativePath: "Shop/.speclens.json",
+    text: async () => "{ invalid json"
+  };
+  try {
+    assert.equal(await parseProject([invalidConfig]), null);
+    assert.match(state.errorNotice.message, /Correct the project mapping, then open the folder again/);
+    assert.equal(state.errorNotice.actionLabel, "Choose folder");
+    assert.doesNotMatch(state.errorNotice.message, /Unexpected token|stack/i);
+  } finally {
+    state.errorNotice = previousNotice;
+    state.toast = previousToast;
+  }
+});
+
+test("extension artifacts are selected and rendered one extension at a time", () => {
+  const project = parseSpecKitProject({
+    name: "Extension UI fixture",
+    files: [
+      { path: "specs/001-checkout/spec.md", content: "# Checkout" },
+      { path: "specs/improves/001-audit.md", content: "# Improve prompt" },
+      { path: "specs/quality-review/summary.txt", content: "Quality review output" }
+    ]
+  });
+  const previousScope = state.extensionScope;
+  try {
+    state.extensionScope = "";
+    const chooser = renderExtensionArtifactsPage(project);
+    assert.match(chooser, /Choose an extension/);
+    assert.match(chooser, /value="improve"/);
+    assert.match(chooser, /value="quality-review"/);
+    assert.doesNotMatch(chooser, /Quality review output|Improve prompt/);
+
+    state.extensionScope = "quality-review";
+    const selected = renderExtensionArtifactsPage(project);
+    assert.match(selected, /Quality review output/);
+    assert.doesNotMatch(selected, /Improve prompt/);
+  } finally {
+    state.extensionScope = previousScope;
+  }
+});
+
+test("lists installed extensions without outputs and explains their source mapping", () => {
+  const project = parseProjectSnapshot({
+    name: "Installed extensions",
+    files: [],
+    installedExtensions: ["brownfield", "improve"]
+  });
+  const previousScope = state.extensionScope;
+  try {
+    state.extensionScope = "";
+    const chooser = renderExtensionArtifactsPage(project);
+    assert.match(chooser, /Brownfield · 0/);
+    assert.match(chooser, /Improve · 0/);
+
+    state.extensionScope = "brownfield";
+    assert.match(renderExtensionArtifactsPage(project), /standard Spec Kit views/);
+    state.extensionScope = "improve";
+    assert.match(renderExtensionArtifactsPage(project), /specs\/improves\//);
+  } finally {
+    state.extensionScope = previousScope;
+  }
 });
 
 test("ignores Markdown outside the supported Spec Kit feature layout", async () => {

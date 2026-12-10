@@ -83,6 +83,47 @@ export interface Document {
   lastModified?: number;
 }
 
+export interface ExtensionDefinition {
+  /** Stable extension id used to select a trusted adapter. */
+  id: string;
+  /** Human-readable label shown in the extension artifact view. */
+  name?: string;
+  /** Project-relative directories whose text artifacts SpecLens may read. */
+  paths: string[];
+  /** Built-in or application-registered adapter id; defaults to `generic`. */
+  adapter?: string;
+}
+
+export interface InstalledExtension {
+  id: string;
+  name: string;
+}
+
+export interface ExtensionArtifact {
+  id: string;
+  extensionId: string;
+  extensionName: string;
+  adapterId: string;
+  adapterLabel: string;
+  title: string;
+  path: string;
+  format: string;
+  content: string;
+  status: string;
+  priority: string;
+  plannedAt: string;
+  depends: string[];
+  category: string;
+  source: SourceReference;
+}
+
+export interface ExtensionArtifactAdapter {
+  id: string;
+  label: string;
+  matches: (artifact: Pick<ExtensionArtifact, "path" | "content" | "format">) => boolean;
+  parse: (artifact: Omit<ExtensionArtifact, "status" | "priority" | "plannedAt" | "depends" | "category">) => Partial<Pick<ExtensionArtifact, "status" | "priority" | "plannedAt" | "depends" | "category">>;
+}
+
 export interface ChecklistItem {
   text: string;
   checked: boolean;
@@ -303,6 +344,9 @@ export interface Feature {
 export interface SpecProject {
   name: string;
   adapter: "spec-kit";
+  extensions: ExtensionDefinition[];
+  installedExtensions: InstalledExtension[];
+  extensionArtifacts: ExtensionArtifact[];
   constitution?: ConstitutionDocument;
   features: Feature[];
   requirements: Requirement[];
@@ -316,6 +360,10 @@ export interface SpecProject {
 
 export interface ParseSpecKitProjectInput {
   name: string;
+  extensions?: ExtensionDefinition[];
+  installedExtensions?: InstalledExtension[];
+  /** Trusted in-process adapters; repository files never load executable code. */
+  extensionAdapters?: ExtensionArtifactAdapter[];
   files: Array<{
     /** Path relative to the project root. */
     path: string;
@@ -325,8 +373,14 @@ export interface ParseSpecKitProjectInput {
   }>;
 }
 
-/** Parse Spec Kit Markdown into a source-preserving semantic project model. */
+/** Parse Spec Kit artifacts and inferred/configured extension outputs into a source-preserving project model. */
 export function parseSpecKitProject(input: ParseSpecKitProjectInput): SpecProject;
+
+/** Parse generic and adapter-backed extension text artifacts without executing repository code. */
+export function parseExtensionArtifacts(files: ParseSpecKitProjectInput["files"], extensions?: ExtensionDefinition[], adapters?: ExtensionArtifactAdapter[]): ExtensionArtifact[];
+
+/** Register trusted application code for one extension; project files are never imported or executed. */
+export function registerExtensionAdapter(adapter: ExtensionArtifactAdapter): () => boolean;
 
 /** Return deterministic feature-local requirement validation issues without mutating the project. */
 export function validateSpecKitProject(project: SpecProject): ValidationIssue[];

@@ -21,6 +21,7 @@
     "cli.js",
     "mermaid-assets.mjs",
     "packages/core/index.js",
+    "packages/core/extensions.js",
     "packages/core/index.d.ts",
     ".agents/skills/speckit-traceability/SKILL.md",
     ".agents/skills/speclens-diagrams/SKILL.md",

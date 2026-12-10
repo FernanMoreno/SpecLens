@@ -73,6 +73,31 @@ test("collects only recognized specification revisions with source paths and com
   assert.ok(history.revisions.every(revision => revision.changes.length > 0));
 });
 
+test("collects Improve and generic extension history when their roots are declared", { skip: !gitAvailable }, async context => {
+  const directory = await createRepository(context);
+  await writeRepositoryFile(directory, "specs/001-checkout/spec.md", "# Checkout\n");
+  await writeRepositoryFile(directory, "specs/improves/001-audit.md", "# Improve prompt\n");
+  await writeRepositoryFile(directory, "reports/quality/findings.json", "{\"status\":\"open\"}\n");
+  const firstHash = commitAll(directory, "Add extension outputs");
+  await writeRepositoryFile(directory, "reports/quality/findings.json", "{\"status\":\"done\"}\n");
+  const latestHash = commitAll(directory, "Update quality review");
+
+  const history = await collectSpecHistory(directory, {
+    extensions: [{ id: "quality-review", name: "Quality Review", paths: ["reports/quality"] }]
+  });
+
+  assert.equal(history.status, "available");
+  assert.deepEqual(history.revisions.map(revision => revision.hash), [latestHash, firstHash]);
+  assert.deepEqual(history.revisions[0].changes.map(change => change.currentPath || change.previousPath), [
+    "reports/quality/findings.json"
+  ]);
+  assert.deepEqual(history.revisions[1].changes.map(change => change.currentPath || change.previousPath).sort(), [
+    "reports/quality/findings.json",
+    "specs/001-checkout/spec.md",
+    "specs/improves/001-audit.md"
+  ]);
+});
+
 test("returns the newest fifty specification revisions and signals an older revision", { skip: !gitAvailable }, async context => {
   const directory = await createRepository(context);
   const relativePath = "specs/001-checkout/tasks.md";

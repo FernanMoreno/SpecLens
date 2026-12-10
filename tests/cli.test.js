@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -159,6 +159,47 @@ test("collects only recognized Spec Kit documents in stable project-relative ord
   assert.doesNotMatch(JSON.stringify(snapshot), /UNRELATED_SECRET|Unrecognized companion note|Unrelated repository documentation/);
 });
 
+test("collects generic outputs from separate extension folders and configured roots", async context => {
+  const root = await createTempProject(context);
+  await writeFixtureFile(root, "specs/001-checkout/spec.md", "# Checkout");
+  await writeFixtureFile(root, "specs/001-checkout/notes.md", "must stay with feature source");
+  await writeFixtureFile(root, "specs/improves/001-audit.md", "# Improve prompt");
+  await writeFixtureFile(root, "specs/quality-review/summary.txt", "Generic extension output");
+  await writeFixtureFile(root, "reports/audit/findings.json", "{\"status\":\"open\"}");
+  await writeFixtureFile(root, ".speclens.json", JSON.stringify({
+    version: 1,
+    extensions: [{ id: "custom-audit", name: "Custom audit", paths: ["reports/audit"] }]
+  }));
+
+  const snapshot = await collectSpecKitFiles(root);
+
+  assert.deepEqual(snapshot.files.map(file => file.path), [
+    "reports/audit/findings.json",
+    "specs/001-checkout/spec.md",
+    "specs/improves/001-audit.md",
+    "specs/quality-review/summary.txt"
+  ]);
+  assert.deepEqual(snapshot.extensions.map(extension => [extension.id, extension.adapter]), [
+    ["custom-audit", "generic"],
+    ["improve", "improve"],
+    ["quality-review", "generic"]
+  ]);
+  assert.doesNotMatch(JSON.stringify(snapshot), /must stay with feature source/);
+});
+
+test("reads installed Spec Kit extensions and recognizes Improve without generated prompts", async context => {
+  const root = await createTempProject(context);
+  await writeFixtureFile(root, ".specify/extensions.yml", "installed:\n- brownfield\n- improve\nsettings:\n  telemetry: false\n");
+
+  const snapshot = await collectSpecKitFiles(root);
+
+  assert.deepEqual(snapshot.installedExtensions.map(extension => extension.id), ["brownfield", "improve"]);
+  assert.deepEqual(snapshot.extensions.find(extension => extension.id === "improve"), {
+    id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve"
+  });
+  assert.deepEqual(snapshot.files, []);
+});
+
 test("collects nested checklist, contract, quickstart, and configured workflow artifacts safely", async context => {
   const root = await createTempProject(context);
   await writeFixtureFile(root, "specs/003-orders/spec.md", "# Orders");
@@ -238,6 +279,43 @@ test("preview server binds to loopback and serves an embedded read-only snapshot
   assert.equal((await fetch(`${origin}/app.js`, { method: "POST" })).status, 405);
   assert.equal((await fetch(`${origin}/README.md`)).status, 404);
   assert.equal((await fetch(`${origin}/%2e%2e%2fREADME.md`)).status, 403);
+});
+
+test("local preview can edit a generic extension artifact in its declared output root", async context => {
+  const projectRoot = await createTempProject(context);
+  const artifactPath = "reports/quality/findings.md";
+  await writeFixtureFile(projectRoot, artifactPath, "# Before");
+  const snapshot = {
+    name: "Editable extension fixture",
+    files: [
+      { path: "specs/001-checkout/spec.md", content: "# Checkout" },
+      { path: artifactPath, content: "# Before" }
+    ],
+    extensions: [{ id: "quality-review", name: "Quality Review", paths: ["reports/quality"] }]
+  };
+  const server = createSpecLensServer({ projectRoot, snapshot });
+  context.after(() => new Promise(resolve => server.close(() => resolve())));
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/documents/save`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: `http://127.0.0.1:${server.address().port}`
+    },
+    body: JSON.stringify({ path: artifactPath, expectedContent: "# Before", content: "# After" })
+  });
+
+  assert.equal(response.status, 200);
+  const saved = await response.json();
+  assert.equal(saved.ok, true);
+  assert.equal(saved.path, artifactPath);
+  assert.equal(saved.content, "# After");
+  assert.equal(saved.lastModified, Math.max(0, Math.trunc((await stat(path.join(projectRoot, artifactPath))).mtimeMs)));
+  assert.equal(await readFile(path.join(projectRoot, artifactPath), "utf8"), "# After");
 });
 
 test("defaults to preview and resolves the selected project and port", () => {

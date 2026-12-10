@@ -1,3 +1,5 @@
+import { inferExtensionDefinitions, isExtensionArtifactPath, normalizeInstalledExtensions, parseExtensionArtifacts } from "./extensions.js";
+
 const DOCUMENT_TYPES = new Set([
   "spec",
   "plan",
@@ -1112,12 +1114,19 @@ export function extractApiOperations(project) {
  *
  * @param {{name: string, files: Array<{path: string, content: string, lastModified?: number}>}} input
  */
-export function parseSpecKitProject({ name, files = [] }) {
+export function parseSpecKitProject({ name, files = [], extensions = [], installedExtensions = [], extensionAdapters = [] }) {
   const normalizedFiles = files.map(file => ({
     path: normalizePath(file.path),
     content: String(file.content ?? ""),
     ...(Number.isFinite(file.lastModified) ? { lastModified: file.lastModified } : {})
   }));
+  const normalizedExtensions = inferExtensionDefinitions(normalizedFiles, extensions);
+  const normalizedInstalledExtensions = normalizeInstalledExtensions(installedExtensions);
+  if (normalizedInstalledExtensions.some(extension => extension.id === "improve")
+    && !normalizedExtensions.some(extension => extension.id === "improve")) {
+    normalizedExtensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+    normalizedExtensions.sort((left, right) => left.id.localeCompare(right.id));
+  }
 
   const groups = new Map();
   for (const file of normalizedFiles) {
@@ -1184,6 +1193,10 @@ export function parseSpecKitProject({ name, files = [] }) {
   });
 
   const constitution = findConstitution(normalizedFiles);
+  const extensionFiles = normalizedFiles.filter(file => isExtensionArtifactPath(file.path, normalizedExtensions)
+    && !recognizedFeatureDocument(file.path)
+    && !/^(?:\.specify\/memory\/constitution\.md|constitution\.md|\.specify\/workflows\/(?:[^/]+\/)*workflow\.ya?ml)$/i.test(file.path));
+  const extensionArtifacts = parseExtensionArtifacts(extensionFiles, normalizedExtensions, extensionAdapters);
   const requirements = features.flatMap(feature => feature.requirements);
   const userStories = features.flatMap(feature => feature.userStories);
   const clarifications = features.flatMap(feature => feature.clarifications);
@@ -1197,6 +1210,9 @@ export function parseSpecKitProject({ name, files = [] }) {
   const project = {
     name: String(name || "Local project"),
     adapter: "spec-kit",
+    extensions: normalizedExtensions,
+    installedExtensions: normalizedInstalledExtensions,
+    extensionArtifacts,
     ...(constitution ? {
       constitution: {
         path: constitution.path,
@@ -1214,3 +1230,5 @@ export function parseSpecKitProject({ name, files = [] }) {
   project.workflowStages = buildWorkflowStages(project);
   return project;
 }
+
+export { parseExtensionArtifacts, registerExtensionAdapter } from "./extensions.js";

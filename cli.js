@@ -2,15 +2,19 @@
 
 import { constants as fsConstants, realpathSync } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseSpecKitProject } from "./packages/core/index.js";
+import { inferExtensionDefinitions, isExtensionArtifactPath, parseExtensionDefinitions, parseInstalledExtensions } from "./packages/core/extensions.js";
 import { embedProjectSnapshot, serializeProjectSnapshot } from "./project-data.js";
 import { collectSpecHistory } from "./git-history.js";
 import { listenSpecLensServer, STATIC_ASSET_PATHS } from "./server.mjs";
-import { listMermaidBrowserAssets, MERMAID_LICENSE_FILE, resolveMermaidBrowserAsset } from "./mermaid-assets.mjs";
+import { getMermaidLicenseFile, listMermaidBrowserAssets, resolveMermaidBrowserAsset } from "./mermaid-assets.mjs";
 
 const packageRoot = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
 const helpText = `SpecLens — local visual reader for Spec Kit projects
 
 Usage:
@@ -27,26 +31,19 @@ Options:
   -h, --help             Show this help
   -v, --version          Print the package version
 
-Recognized files: Spec Kit constitution and workflow YAML, feature Markdown
-artifacts, nested checklist Markdown, and Markdown/YAML/JSON/Proto contracts.
-Feature artifacts live under specs/<feature>/.
+Recognized files: Spec Kit feature artifacts under specs/<feature>/, Improve
+outputs under specs/improves/, and generic extension outputs in separate
+specs/<extension>/ folders or roots declared in .speclens.json.
 
 agent setup installs the traceability and diagram-authoring skills for Claude Code.
 `;
 
 let cachedVersion;
 
-const supportedDocuments = new Set([
-  "spec.md",
-  "plan.md",
-  "tasks.md",
-  "research.md",
-  "data-model.md",
-  "api-contract.md",
-  "quickstart.md"
-]);
-
 const supportedContractExtensions = new Set([".md", ".yaml", ".yml", ".json", ".proto"]);
+const supportedDocuments = new Set([
+  "spec.md", "plan.md", "tasks.md", "research.md", "data-model.md", "api-contract.md", "quickstart.md"
+]);
 
 function isSupportedNestedArtifact(relativePath) {
   const normalized = relativePath.replace(/\\/g, "/");
@@ -121,6 +118,70 @@ async function collectNestedArtifacts(projectRoot, relativeDirectory) {
   return files;
 }
 
+async function collectFeatureArtifacts(projectRoot) {
+  const specsRoot = path.join(projectRoot, "specs");
+  const featureEntries = await listDirectory(specsRoot, `the specs directory "${specsRoot}"`);
+  const files = [];
+  const extensionDirectories = [];
+
+  for (const featureEntry of featureEntries) {
+    if (!featureEntry.isDirectory() || featureEntry.isSymbolicLink()) continue;
+    if ([".git", "node_modules"].includes(featureEntry.name.toLowerCase())) continue;
+    const relativeDirectory = `specs/${featureEntry.name}`;
+    const featureDirectory = path.join(specsRoot, featureEntry.name);
+    const documentEntries = await listDirectory(featureDirectory, `the feature directory "${featureDirectory}"`);
+    const hasFeatureArtifacts = documentEntries.some(entry => entry.isFile() && supportedDocuments.has(entry.name.toLowerCase()))
+      || documentEntries.some(entry => entry.isDirectory() && !entry.isSymbolicLink()
+        && ["checklists", "contracts"].includes(entry.name.toLowerCase()));
+
+    if (!hasFeatureArtifacts) {
+      extensionDirectories.push(relativeDirectory);
+      continue;
+    }
+
+    for (const documentEntry of documentEntries) {
+      if (!documentEntry.isFile() || documentEntry.isSymbolicLink() || !supportedDocuments.has(documentEntry.name.toLowerCase())) continue;
+      const file = await inspectFile(projectRoot, `${relativeDirectory}/${documentEntry.name}`);
+      if (file) files.push(file);
+    }
+    for (const directoryName of ["checklists", "contracts"]) {
+      files.push(...await collectNestedArtifacts(projectRoot, `${relativeDirectory}/${directoryName}`));
+    }
+  }
+
+  return { files, extensionDirectories };
+}
+
+async function collectExtensionArtifacts(projectRoot, relativeDirectory, extensions) {
+  const absoluteDirectory = path.join(projectRoot, ...relativeDirectory.split("/"));
+  let metadata;
+  try {
+    metadata = await lstat(absoluteDirectory);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw new Error(`Cannot inspect extension artifact directory "${relativeDirectory}": ${error.message}`, { cause: error });
+  }
+  if (!metadata.isDirectory() || metadata.isSymbolicLink()) return [];
+
+  const files = [];
+  async function visit(relativePath) {
+    const currentPath = path.join(projectRoot, ...relativePath.split("/"));
+    const entries = await listDirectory(currentPath, `extension artifact directory "${currentPath}"`);
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || entry.name.toLowerCase() === "node_modules" || entry.name.toLowerCase() === ".git") continue;
+      const childPath = `${relativePath}/${entry.name}`;
+      if (entry.isDirectory()) await visit(childPath);
+      else if (entry.isFile() && isExtensionArtifactPath(childPath, extensions)) {
+        const file = await inspectFile(projectRoot, childPath);
+        if (file) files.push(file);
+      }
+    }
+  }
+
+  await visit(relativeDirectory);
+  return files;
+}
+
 export async function collectSpecKitFiles(projectDirectory = process.cwd()) {
   const projectRoot = path.resolve(projectDirectory);
   let projectMetadata;
@@ -132,37 +193,45 @@ export async function collectSpecKitFiles(projectDirectory = process.cwd()) {
   if (!projectMetadata.isDirectory()) throw new Error(`Project path is not a directory: "${projectRoot}".`);
 
   const files = [];
+  const extensionConfigFile = await inspectFile(projectRoot, ".speclens.json");
+  const configuredExtensions = parseExtensionDefinitions(extensionConfigFile?.content);
+  const installedConfigFile = await inspectFile(projectRoot, ".specify/extensions.yml");
+  const installedExtensions = parseInstalledExtensions(installedConfigFile?.content);
+  const extensions = [...configuredExtensions];
+  if (installedExtensions.some(extension => extension.id === "improve")
+    && !extensions.some(extension => extension.id === "improve")) {
+    extensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+  }
   let constitution = await inspectFile(projectRoot, ".specify/memory/constitution.md");
   if (!constitution) constitution = await inspectFile(projectRoot, "constitution.md");
   if (constitution) files.push(constitution);
 
-  const specsRoot = path.join(projectRoot, "specs");
-  const featureEntries = await listDirectory(specsRoot, `the specs directory "${specsRoot}"`);
-  for (const featureEntry of featureEntries) {
-    if (!featureEntry.isDirectory() || featureEntry.isSymbolicLink()) continue;
-    const featureDirectory = path.join(specsRoot, featureEntry.name);
-    const documentEntries = await listDirectory(featureDirectory, `the feature directory "${featureDirectory}"`);
-    for (const documentEntry of documentEntries) {
-      if (!documentEntry.isFile() || documentEntry.isSymbolicLink()) continue;
-      if (!supportedDocuments.has(documentEntry.name.toLowerCase())) continue;
-      const relativePath = `specs/${featureEntry.name}/${documentEntry.name}`;
-      const file = await inspectFile(projectRoot, relativePath);
-      if (file) files.push(file);
-    }
-    for (const directoryName of ["checklists", "contracts"]) {
-      files.push(...await collectNestedArtifacts(projectRoot, `specs/${featureEntry.name}/${directoryName}`));
-    }
+  const featureArtifacts = await collectFeatureArtifacts(projectRoot);
+  files.push(...featureArtifacts.files);
+  const configuredRoots = extensions.flatMap(extension => extension.paths);
+  const discoveredExtensions = inferExtensionDefinitions(files, extensions, featureArtifacts.extensionDirectories);
+  const extensionArtifactRoots = [...new Set([
+    ...featureArtifacts.extensionDirectories,
+    ...configuredRoots
+  ])].sort((left, right) => left.length - right.length || left.localeCompare(right));
+  const scannedRoots = [];
+  for (const root of extensionArtifactRoots) {
+    if (scannedRoots.some(parent => root === parent || root.startsWith(`${parent}/`))) continue;
+    files.push(...await collectExtensionArtifacts(projectRoot, root, discoveredExtensions));
+    scannedRoots.push(root);
   }
 
   files.push(...await collectNestedArtifacts(projectRoot, ".specify/workflows"));
 
-  if (!files.length) {
-    throw new Error(`No recognized Spec Kit documents were found in "${projectRoot}". Expected a constitution or supported Markdown files under specs/<feature>/.`);
+  if (!files.length && !installedExtensions.length) {
+    throw new Error(`No recognized Spec Kit documents or configured extension artifacts were found in "${projectRoot}". Expected a constitution or supported files under specs/<feature>/, Improve output under specs/improves/, or generic extension roots under specs/<extension>/ or in .speclens.json.`);
   }
 
   const snapshot = {
     name: path.basename(projectRoot) || "Local project",
-    files
+    files: [...new Map(files.map(file => [file.path.toLowerCase(), file])).values()].sort((left, right) => left.path.localeCompare(right.path)),
+    extensions: inferExtensionDefinitions(files, extensions),
+    installedExtensions
   };
   return JSON.parse(serializeProjectSnapshot(snapshot));
 }
@@ -257,12 +326,69 @@ export async function buildStaticPortal(snapshot, outputDirectory) {
       await mkdir(path.dirname(destination), { recursive: true });
       await copyFile(source, destination, fsConstants.COPYFILE_EXCL);
     }
-    await copyFile(MERMAID_LICENSE_FILE, path.join(outputPath, "vendor", "mermaid", "LICENSE"), fsConstants.COPYFILE_EXCL);
+    await copyFile(getMermaidLicenseFile(), path.join(outputPath, "vendor", "mermaid", "LICENSE"), fsConstants.COPYFILE_EXCL);
     await writeFile(path.join(outputPath, "index.html"), indexHtml, { encoding: "utf8", flag: "wx" });
   } catch (error) {
     throw new Error(`Could not create static portal in "${outputPath}": ${error.message}`, { cause: error });
   }
   return outputPath;
+}
+
+function hasRuntimeDependencies() {
+  try {
+    require.resolve("mermaid");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function dependencyInstallEnvironment() {
+  const environment = { ...process.env };
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  const supportsSystemCa = major > 24
+    || (major === 24 && minor >= 6)
+    || (major === 23 && minor >= 8)
+    || (major === 22 && minor >= 19);
+
+  // Windows may trust a managed root CA that Node's bundled list does not include.
+  if (process.platform === "win32" && supportsSystemCa && !Object.hasOwn(environment, "NODE_USE_SYSTEM_CA")) {
+    environment.NODE_USE_SYSTEM_CA = "1";
+  }
+  return environment;
+}
+
+function ensureRuntimeDependencies(stdout) {
+  if (hasRuntimeDependencies()) return;
+
+  const candidates = [
+    { command: "pnpm", prefix: [] },
+    { command: "corepack", prefix: ["pnpm"] }
+  ];
+  const shell = process.platform === "win32";
+  const manager = candidates.find(candidate => {
+    const result = spawnSync(candidate.command, [...candidate.prefix, "--version"], {
+      cwd: packageRoot,
+      encoding: "utf8",
+      shell
+    });
+    return !result.error && result.status === 0;
+  });
+  if (!manager) {
+    throw new Error("SpecLens needs pnpm to install its runtime dependencies. Install pnpm or enable Corepack, then run this command again.");
+  }
+
+  stdout.write("SpecLens runtime dependencies are missing; installing from pnpm-lock.yaml...\n");
+  const result = spawnSync(manager.command, [...manager.prefix, "install", "--frozen-lockfile", "--fetch-retries=1", "--fetch-timeout=15000"], {
+    cwd: packageRoot,
+    stdio: "inherit",
+    shell,
+    env: dependencyInstallEnvironment()
+  });
+  if (result.error) throw new Error(`Could not start ${manager.command}: ${result.error.message}`, { cause: result.error });
+  if (result.status !== 0) throw new Error(`${manager.command} install failed with exit code ${result.status ?? "unknown"}.`);
+  if (!hasRuntimeDependencies()) throw new Error("The dependency install finished, but Mermaid is still unavailable to SpecLens.");
+  stdout.write("✓ SpecLens runtime dependencies installed\n");
 }
 
 async function getPackageVersion() {
@@ -407,9 +533,10 @@ export async function runCli(args = process.argv.slice(2), {
       stdout.write("Open Claude Code in this project to load the SpecLens skills.\n");
       return { exitCode: 0, setup };
     }
+    ensureRuntimeDependencies(stdout);
     if (options.command === "build") {
       const snapshot = await collectSpecKitFiles(options.projectPath);
-      snapshot.history = await collectSpecHistory(options.projectPath);
+      snapshot.history = await collectSpecHistory(options.projectPath, { extensions: snapshot.extensions });
       const outputPath = await buildStaticPortal(snapshot, options.outputPath);
       stdout.write(`Static portal created at ${outputPath}\n`);
       stdout.write("Serve this directory with any static web host.\n");
@@ -417,7 +544,7 @@ export async function runCli(args = process.argv.slice(2), {
     }
 
     const snapshot = await collectSpecKitFiles(options.projectPath);
-    snapshot.history = await collectSpecHistory(options.projectPath);
+    snapshot.history = await collectSpecHistory(options.projectPath, { extensions: snapshot.extensions });
     const project = parseSpecKitProject(snapshot);
     const server = await listenSpecLensServer({ root: packageRoot, projectRoot: options.projectPath, snapshot, port: options.port, host: "127.0.0.1" });
     const actualPort = server.address().port;
@@ -426,6 +553,7 @@ export async function runCli(args = process.argv.slice(2), {
     stdout.write("✓ Spec Kit project detected\n");
     stdout.write(project.constitution ? "✓ Constitution loaded\n" : "· No constitution found\n");
     stdout.write(`✓ ${displayCount(project.features.length, "feature")} discovered\n`);
+    stdout.write(`✓ ${displayCount(project.extensionArtifacts.length, "extension artifact")} discovered\n`);
     stdout.write(`✓ ${displayCount(project.requirements.length, "requirement")} indexed\n`);
     stdout.write(`✓ ${displayCount(project.userStories.length, "user story", "user stories")} indexed\n`);
     stdout.write(`✓ ${displayCount(project.tasks.length, "task")} indexed\n`);

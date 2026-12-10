@@ -111,6 +111,44 @@ test("returns empty semantic collections for a project with no recognized files"
   assert.deepEqual(project.tasks, []);
 });
 
+test("keeps generic extension folders separate from feature documents and adapts Improve when present", () => {
+  const project = parseSpecKitProject({
+    name: "Extension fixture",
+    files: [
+      { path: "specs/001-checkout/spec.md", content: "# Checkout" },
+      { path: "specs/001-checkout/notes.md", content: "Feature-local note" },
+      { path: "specs/quality-review/summary.txt", content: "Review summary" },
+      { path: "specs/improves/001-reduce-retries.md", content: "---\nstatus: TODO\npriority: P1\ncategory: reliability\n---\n# Reduce retries" }
+    ]
+  });
+
+  assert.deepEqual(project.extensions.map(extension => [extension.id, extension.adapter, extension.paths]), [
+    ["improve", "improve", ["specs/improves"]],
+    ["quality-review", "generic", ["specs/quality-review"]]
+  ]);
+  assert.deepEqual(project.extensionArtifacts.map(artifact => [artifact.extensionId, artifact.path]), [
+    ["improve", "specs/improves/001-reduce-retries.md"],
+    ["quality-review", "specs/quality-review/summary.txt"]
+  ]);
+  assert.equal(project.extensionArtifacts[0].status, "TODO");
+  assert.equal(project.extensionArtifacts[0].priority, "P1");
+  assert.doesNotMatch(JSON.stringify(project.extensionArtifacts), /Feature-local note/);
+});
+
+test("keeps installed extensions visible before their outputs exist", () => {
+  const project = parseSpecKitProject({
+    name: "Installed extensions",
+    files: [],
+    installedExtensions: ["brownfield", "improve"]
+  });
+
+  assert.deepEqual(project.installedExtensions.map(extension => extension.id), ["brownfield", "improve"]);
+  assert.deepEqual(project.extensions.find(extension => extension.id === "improve"), {
+    id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve"
+  });
+  assert.deepEqual(project.extensionArtifacts, []);
+});
+
 test("keeps incomplete story text without inventing a semantic story", () => {
   const spec = "# Checkout\n\n### User Story 1\n\nThe story heading is incomplete but must remain readable.";
   const project = parseSpecKitProject({

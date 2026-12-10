@@ -1,17 +1,20 @@
+import { inferExtensionDefinitions, isExtensionArtifactPath, normalizeExtensionDefinitions, normalizeInstalledExtensions } from "./packages/core/extensions.js";
+
 export const PROJECT_SNAPSHOT_ELEMENT_ID = "speclens-project-snapshot";
 
 const SNAPSHOT_MARKER = "<!-- SPECLENS_PROJECT_SNAPSHOT -->";
 const supportedPathPattern = /^(?:\.specify\/memory\/constitution\.md|constitution\.md|\.specify\/workflows\/(?:[^/]+\/)*workflow\.ya?ml|specs\/[^/]+\/(?:spec|plan|tasks|research|data-model|api-contract|quickstart)\.md|specs\/[^/]+\/checklists\/(?:[^/]+\/)*[^/]+\.md|specs\/[^/]+\/contracts\/(?:[^/]+\/)*[^/]+\.(?:md|yaml|yml|json|proto))$/i;
 
-export function isRecognizedSpecKitPath(filePath) {
+export function isRecognizedSpecKitPath(filePath, extensions = []) {
   if (typeof filePath !== "string" || !filePath || filePath.includes("\\") || filePath.startsWith("/")) return false;
   const pathSegments = filePath.split("/");
-  return !pathSegments.some(segment => !segment || segment === "." || segment === "..") && supportedPathPattern.test(filePath);
+  if (pathSegments.some(segment => !segment || segment === "." || segment === ".." || [".git", "node_modules"].includes(segment.toLowerCase()))) return false;
+  return supportedPathPattern.test(filePath) || isExtensionArtifactPath(filePath, extensions);
 }
 
 const isGitObjectId = value => typeof value === "string" && /^[0-9a-f]{40,64}$/.test(value);
 
-function normalizeDocumentChange(change, index, seenChanges) {
+function normalizeDocumentChange(change, index, seenChanges, extensions) {
   if (!change || typeof change !== "object" || Array.isArray(change)) {
     throw new TypeError(`History document change ${index + 1} must be an object.`);
   }
@@ -19,10 +22,10 @@ function normalizeDocumentChange(change, index, seenChanges) {
   if (!["added", "deleted", "modified", "renamed"].includes(status)) {
     throw new TypeError(`History document change ${index + 1} has an unsupported change status.`);
   }
-  if (previousPath !== null && !isRecognizedSpecKitPath(previousPath)) {
+  if (previousPath !== null && !isRecognizedSpecKitPath(previousPath, extensions)) {
     throw new TypeError(`History document change ${index + 1} has an invalid previous path; use a supported project-relative path.`);
   }
-  if (currentPath !== null && !isRecognizedSpecKitPath(currentPath)) {
+  if (currentPath !== null && !isRecognizedSpecKitPath(currentPath, extensions)) {
     throw new TypeError(`History document change ${index + 1} has an invalid current path; use a supported project-relative path.`);
   }
   const pathsAreValid = status === "added"
@@ -41,7 +44,7 @@ function normalizeDocumentChange(change, index, seenChanges) {
   return { status, previousPath, currentPath, patch };
 }
 
-function normalizeRevision(revision, index, seenHashes) {
+function normalizeRevision(revision, index, seenHashes, extensions) {
   if (!revision || typeof revision !== "object" || Array.isArray(revision)) {
     throw new TypeError(`Specification revision ${index + 1} must be an object.`);
   }
@@ -65,12 +68,12 @@ function normalizeRevision(revision, index, seenHashes) {
     throw new TypeError("A specification revision must contain at least one recognized document change.");
   }
   const seenChanges = new Set();
-  const changes = revision.changes.map((change, changeIndex) => normalizeDocumentChange(change, changeIndex, seenChanges));
+  const changes = revision.changes.map((change, changeIndex) => normalizeDocumentChange(change, changeIndex, seenChanges, extensions));
 
   return { hash, shortHash, parentHash, author, authoredAt, subject, isMerge, changes };
 }
 
-function normalizeHistorySnapshot(history) {
+function normalizeHistorySnapshot(history, extensions) {
   if (!history || typeof history !== "object" || Array.isArray(history)) {
     throw new TypeError("ProjectSnapshot.history must be a Git history object when provided.");
   }
@@ -96,7 +99,7 @@ function normalizeHistorySnapshot(history) {
   }
 
   const seenHashes = new Set();
-  const revisions = history.revisions.map((revision, index) => normalizeRevision(revision, index, seenHashes));
+  const revisions = history.revisions.map((revision, index) => normalizeRevision(revision, index, seenHashes, extensions));
   return { status, reason, limit, hasMore, revisions };
 }
 
@@ -107,8 +110,16 @@ function normalizeProjectSnapshot(snapshot) {
 
   const name = typeof snapshot.name === "string" ? snapshot.name.trim() : "";
   if (!name) throw new TypeError("A project name is required.");
-  if (!Array.isArray(snapshot.files) || snapshot.files.length === 0) {
-    throw new TypeError("A project snapshot must contain at least one recognized document.");
+  const configuredExtensions = normalizeExtensionDefinitions(snapshot.extensions || []);
+  const installedExtensions = normalizeInstalledExtensions(snapshot.installedExtensions || []);
+  if (!Array.isArray(snapshot.files) || (!snapshot.files.length && !installedExtensions.length)) {
+    throw new TypeError("A project snapshot must contain at least one recognized document or installed extension.");
+  }
+  const extensions = inferExtensionDefinitions(snapshot.files, configuredExtensions);
+  if (installedExtensions.some(extension => extension.id === "improve")
+    && !extensions.some(extension => extension.id === "improve")) {
+    extensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+    extensions.sort((left, right) => left.id.localeCompare(right.id));
   }
 
   const seenPaths = new Set();
@@ -120,7 +131,7 @@ function normalizeProjectSnapshot(snapshot) {
     if (typeof filePath !== "string" || !filePath || filePath.includes("\\") || filePath.startsWith("/")) {
       throw new TypeError(`Project file ${index + 1} must have a normalized relative path.`);
     }
-    if (!isRecognizedSpecKitPath(filePath)) {
+    if (!isRecognizedSpecKitPath(filePath, extensions)) {
       throw new TypeError(`Project file ${index + 1} must use a supported project-relative path.`);
     }
     if (typeof file.content !== "string") {
@@ -141,8 +152,8 @@ function normalizeProjectSnapshot(snapshot) {
     };
   }).sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
 
-  const history = snapshot.history === undefined ? undefined : normalizeHistorySnapshot(snapshot.history);
-  return { name, files, ...(history ? { history } : {}) };
+  const history = snapshot.history === undefined ? undefined : normalizeHistorySnapshot(snapshot.history, extensions);
+  return { name, files, extensions, installedExtensions, ...(history ? { history } : {}) };
 }
 
 export function serializeProjectSnapshot(snapshot) {

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { isRecognizedSpecKitPath } from "./project-data.js";
+import { normalizeExtensionDefinitions } from "./packages/core/extensions.js";
 
 const execFileAsync = promisify(execFile);
 export const SPEC_HISTORY_LIMIT = 50;
@@ -10,12 +11,14 @@ function escapeGlobPrefix(prefix) {
   return prefix.replace(/[\\*?\[\]]/g, "\\$&");
 }
 
-function getHistoryPathspecs(prefix) {
+function getHistoryPathspecs(prefix, extensions) {
   const escapedPrefix = escapeGlobPrefix(prefix);
+  const extensionRoots = new Set(["specs/improves", ...extensions.flatMap(extension => extension.paths)]);
   return [
     `:(icase,literal)${escapedPrefix}.specify/memory/constitution.md`,
     `:(icase,literal)${escapedPrefix}constitution.md`,
-    ...supportedDocuments.map(filename => `:(icase,glob)${escapedPrefix}specs/*/${filename}`)
+    ...supportedDocuments.map(filename => `:(icase,glob)${escapedPrefix}specs/*/${filename}`),
+    ...[...extensionRoots].map(root => `:(icase,glob)${escapedPrefix}${root}/**`)
   ];
 }
 
@@ -83,14 +86,14 @@ function parseNameStatus(output) {
   return records;
 }
 
-function relativeToProject(filePath, prefix) {
+function relativeToProject(filePath, prefix, extensions) {
   const normalized = filePath.replace(/\\/g, "/");
   if (prefix && !normalized.startsWith(prefix)) return null;
   const relativePath = prefix ? normalized.slice(prefix.length) : normalized;
-  return isRecognizedSpecKitPath(relativePath) ? relativePath : null;
+  return isRecognizedSpecKitPath(relativePath, extensions) ? relativePath : null;
 }
 
-function normalizeChanges(records, prefix) {
+function normalizeChanges(records, prefix, extensions) {
   const changes = [];
   const seen = new Set();
   for (const record of records) {
@@ -99,8 +102,8 @@ function normalizeChanges(records, prefix) {
     let currentPath = null;
 
     if (record.status === "R") {
-      const previous = relativeToProject(record.previousPath, prefix);
-      const current = relativeToProject(record.currentPath, prefix);
+      const previous = relativeToProject(record.previousPath, prefix, extensions);
+      const current = relativeToProject(record.currentPath, prefix, extensions);
       if (previous && current) {
         status = "renamed";
         previousPath = previous;
@@ -113,7 +116,7 @@ function normalizeChanges(records, prefix) {
         currentPath = current;
       } else continue;
     } else {
-      const relativePath = relativeToProject(record.filePath, prefix);
+      const relativePath = relativeToProject(record.filePath, prefix, extensions);
       if (!relativePath) continue;
       if (record.status === "A") {
         status = "added";
@@ -148,7 +151,7 @@ async function collectChangePatch(projectDirectory, revision, change, gitExecuta
   return runGit(projectDirectory, args, gitExecutable);
 }
 
-async function collectRevision(projectDirectory, hash, prefix, pathspecs, gitExecutable) {
+async function collectRevision(projectDirectory, hash, prefix, pathspecs, gitExecutable, extensions) {
   const metadataOutput = await runGit(projectDirectory, [
     "show", "-s", "--format=%H%x00%P%x00%aI%x00%an%x00%s", hash
   ], gitExecutable);
@@ -160,7 +163,7 @@ async function collectRevision(projectDirectory, hash, prefix, pathspecs, gitExe
   diffArgs.push("--", ...pathspecs);
 
   const nameStatus = await runGit(projectDirectory, diffArgs, gitExecutable);
-  revision.changes = normalizeChanges(parseNameStatus(nameStatus), prefix);
+  revision.changes = normalizeChanges(parseNameStatus(nameStatus), prefix, extensions);
   for (const change of revision.changes) {
     change.patch = await collectChangePatch(projectDirectory, revision, change, gitExecutable);
   }
@@ -168,17 +171,18 @@ async function collectRevision(projectDirectory, hash, prefix, pathspecs, gitExe
 }
 
 /** Read the selected project's local, committed Spec Kit history without writing to Git. */
-export async function collectSpecHistory(projectDirectory, { gitExecutable = "git" } = {}) {
+export async function collectSpecHistory(projectDirectory, { gitExecutable = "git", extensions = [] } = {}) {
   if (typeof projectDirectory !== "string" || !projectDirectory) {
     return unavailableHistory("A project directory is required to read Git history.");
   }
 
   try {
+    const normalizedExtensions = normalizeExtensionDefinitions(extensions);
     await runGit(projectDirectory, ["rev-parse", "--show-toplevel"], gitExecutable);
     const prefix = (await runGit(projectDirectory, ["rev-parse", "--show-prefix"], gitExecutable))
       .trim()
       .replace(/\\/g, "/");
-    const pathspecs = getHistoryPathspecs(prefix);
+    const pathspecs = getHistoryPathspecs(prefix, normalizedExtensions);
     const logOutput = await runGit(projectDirectory, [
       "log", "--date-order", "--find-renames=50%", "--format=%H", "--max-count=51", "--", ...pathspecs
     ], gitExecutable);
@@ -188,7 +192,7 @@ export async function collectSpecHistory(projectDirectory, { gitExecutable = "gi
     const hasMore = hashes.length > SPEC_HISTORY_LIMIT;
     const revisions = [];
     for (const hash of hashes.slice(0, SPEC_HISTORY_LIMIT)) {
-      const revision = await collectRevision(projectDirectory, hash, prefix, pathspecs, gitExecutable);
+      const revision = await collectRevision(projectDirectory, hash, prefix, pathspecs, gitExecutable, normalizedExtensions);
       if (revision) revisions.push(revision);
     }
     if (!revisions.length) return { status: "empty", reason: null, limit: SPEC_HISTORY_LIMIT, hasMore: false, revisions: [] };

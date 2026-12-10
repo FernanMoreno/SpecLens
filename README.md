@@ -48,12 +48,11 @@ Capturas actuales de SpecLens con **Northstar Commerce**, el proyecto ficticio i
 
 ## Inicio rápido
 
-Requisitos: Node.js 20 o posterior y pnpm.
+Requisito: Node.js 20 o posterior. Si faltan las dependencias propias de SpecLens, la CLI las instala desde `pnpm-lock.yaml` al ejecutar `preview` o `build`; necesita `pnpm` o Corepack. La instalación ocurre en SpecLens, nunca en el proyecto abierto.
 
 ```powershell
 git clone https://github.com/FernanMoreno/SpecLens.git
 cd SpecLens
-pnpm install
 node cli.js preview --project "C:\ruta\a\mi-proyecto"
 ```
 
@@ -66,6 +65,7 @@ El proyecto de ejemplo también está disponible al abrir la aplicación sin una
 - **Overview y lector:** descubre funcionalidades, abre sus documentos reconocidos y vuelve a la línea fuente.
 - **User Stories, Requirements y Tasks:** revisa historias y escenarios, requisitos con sus IDs y el progreso declarado mediante casillas de tareas.
 - **Checklists, Clarifications y Contracts:** consulta artefactos escritos en el proyecto sin presentar archivos ausentes como errores.
+- **Extensiones:** descubre y lee salidas de texto de extensiones de Spec Kit; los adaptadores añaden campos estructurados cuando el formato se conoce.
 - **Traceability:** sigue enlaces explícitos entre requisitos, historias y tareas. SpecLens no deduce relaciones por similitud o cercanía del texto.
 - **Diagrams:** selecciona entre pestañas con los bloques Mermaid escritos en los documentos; cada diagrama conserva su fuente.
 - **History:** revisa commits locales que cambiaron artefactos Spec Kit reconocidos. Se muestran hasta 50 revisiones y el historial es de solo lectura.
@@ -86,6 +86,27 @@ node cli.js agent setup --project .
 ```
 
 La guía oficial de instalación y uso de Spec Kit está en [github/spec-kit](https://github.com/github/spec-kit).
+
+### Extensiones de Spec Kit
+
+SpecLens conserva el parsing de los artefactos estándar y añade una vista **Extension files** para leer y, en el preview local con permisos de escritura, editar archivos de texto que generan extensiones. Detecta automáticamente Improve en `specs/improves/` y agrupa como extensión genérica las salidas de texto guardadas en otras carpetas propias bajo `specs/`. Los documentos y notas dentro de carpetas de features no se mezclan con esas salidas. El adaptador de Improve también muestra `status`, `priority`, `planned_at`, categoría y dependencias cuando aparecen en el frontmatter. Los portales estáticos siguen siendo de solo lectura.
+
+Si una extensión escribe fuera de una carpeta propia bajo `specs/` (por ejemplo, dentro de una carpeta de feature), declara sus carpetas de salida en `.speclens.json`:
+
+```json
+{
+  "version": 1,
+  "extensions": [
+    {
+      "id": "my-extension",
+      "name": "My Extension",
+      "paths": ["reports/my-extension"]
+    }
+  ]
+}
+```
+
+Los paths son relativos a la raíz del proyecto. SpecLens solo lee formatos de texto conocidos en esas carpetas y no ejecuta código de extensiones. Los archivos que no tengan adaptador se muestran como texto original y se agrupan bajo la extensión declarada; así se pueden añadir extensiones nuevas sin incorporarlas al parser principal. Para aportar vistas estructuradas, el código de la aplicación puede registrar un `ExtensionArtifactAdapter` con `registerExtensionAdapter`; el repositorio leído no puede cargar ni ejecutar adaptadores propios.
 
 ## CLI
 
