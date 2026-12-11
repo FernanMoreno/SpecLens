@@ -1,4 +1,4 @@
-import { sampleProject, docLabels } from "./sample-data.js";
+import { docLabels } from "./document-labels.js";
 import { extractApiOperations, extractMermaidDiagrams, extractTraceabilityLinks, parseSpecKitProject, validateSpecKitProject } from "./packages/core/index.js";
 import { inferExtensionDefinitions, isSupportedExtensionTextPath, parseExtensionDefinitions, parseInstalledExtensions } from "./packages/core/extensions.js";
 import { isRecognizedSpecKitPath, readProjectSnapshot } from "./project-data.js";
@@ -15,9 +15,9 @@ let loadedSnapshot = null;
 export const state = {
   project: createInitialProject(),
   page: "overview",
-  featureSlug: "authentication",
+  featureSlug: "",
   doc: "spec",
-  traceabilityFeature: sampleProject.features[0]?.slug || "*",
+  traceabilityFeature: "*",
   traceabilityView: "map",
   diagramFeature: "*",
   selectedDiagramId: "",
@@ -58,26 +58,10 @@ export const state = {
 function createInitialProject() {
   const snapshot = readProjectSnapshot();
   loadedSnapshot = snapshot;
-  return snapshot ? parseProjectSnapshot(snapshot) : createExampleProject();
-}
-
-function createExampleProject() {
-  const files = [{ path: ".specify/memory/constitution.md", content: sampleProject.constitution }];
-  for (const feature of sampleProject.features) {
-    for (const [type, content] of Object.entries(feature.docs || {})) {
-      files.push({ path: `specs/${feature.slug}/${type}.md`, content });
-    }
-  }
-  const model = parseSpecKitProject({ name: sampleProject.name, files });
-  const fixtureFeatures = new Map(sampleProject.features.map(feature => [feature.slug, feature]));
+  if (snapshot) return parseProjectSnapshot(snapshot);
   return {
-    ...model,
-    source: sampleProject.source,
-    features: model.features.map(feature => ({
-      ...feature,
-      updated: fixtureFeatures.get(feature.slug)?.updated || "In workspace",
-      accent: fixtureFeatures.get(feature.slug)?.accent || "sage"
-    }))
+    ...parseSpecKitProject({ name: "No project selected", files: [] }),
+    source: "No project loaded"
   };
 }
 
@@ -1253,6 +1237,14 @@ export function renderDocumentMap(project = state.project) {
 }
 
 function overviewPage() {
+  const hasArtifacts = state.project.features.length
+    || state.project.constitution
+    || state.project.extensionArtifacts?.length
+    || state.project.installedExtensions?.length;
+  if (!hasArtifacts) {
+    const hasLoadedFolder = Boolean(loadedSnapshot);
+    return `<main class="page-content overview-page"><div class="page-intro simple-intro"><div><div class="eyebrow">LOCAL WORKSPACE</div><h1>${hasLoadedFolder ? "No Spec Kit artifacts found" : "Choose a project"}</h1><p>${hasLoadedFolder ? `SpecLens opened ${escapeHtml(state.project.name)} but did not find supported specification or extension files.` : "Open a project folder to browse its specifications, tasks, diagrams, and extension files."}</p></div><button class="open-project" data-action="open-folder">${icon("folder", 16)}<span>${hasLoadedFolder ? "Choose another project" : "Open project"}</span></button></div></main>`;
+  }
   const reqs = getRequirements(), stories = getStories(), task = getTaskStats();
   const taskProgress = task.total ? task.done / task.total * 100 : null;
   const recentFiles = recentSourceFiles(state.project, 1);
@@ -1825,10 +1817,10 @@ export function renderHistoryPage(project = state.project, options = {}) {
   const history = project?.history;
   const intro = `<div class="page-intro simple-intro"><div><div class="eyebrow">SPEC EVOLUTION</div><h1>History</h1><p>Follow committed changes to the specification documents Spec Kit creates.</p></div><span class="subtle-tag">LOCAL GIT SNAPSHOT</span></div>`;
   if (!history) {
-    return `<main class="page-content history-page">${intro}<div class="history-callout">${icon("clock", 18)}<div><strong>Git history is available in the local CLI preview.</strong><p>Folder loading does not include Git history. Run <code>node cli.js preview --project &lt;directory&gt;</code> to inspect committed specification changes.</p></div></div></main>`;
+    return `<main class="page-content history-page">${intro}<div class="history-callout">${icon("clock", 18)}<div><strong>Git history is available in the local CLI.</strong><p>Folder loading does not include Git history. Run <code>pnpm exec speclens preview --project &lt;directory&gt;</code> to inspect committed specification changes.</p></div></div></main>`;
   }
   if (history.status === "unavailable") {
-    return `<main class="page-content history-page">${intro}<div class="history-callout">${icon("clock", 18)}<div><strong>Specification history is unavailable.</strong><p>${escapeHtml(history.reason)} Start SpecLens from a local checkout with <code>node cli.js preview --project &lt;directory&gt;</code>. Current files and the other views remain available.</p></div></div></main>`;
+    return `<main class="page-content history-page">${intro}<div class="history-callout">${icon("clock", 18)}<div><strong>Specification history is unavailable.</strong><p>${escapeHtml(history.reason)} Start SpecLens from a local checkout with <code>pnpm speclens preview --project &lt;directory&gt;</code>. Current files and the other views remain available.</p></div></div></main>`;
   }
   if (history.status === "empty") {
     return `<main class="page-content history-page">${intro}<div class="history-callout">${icon("clock", 18)}<div><strong>No committed Spec Kit changes were found.</strong><p>History includes committed constitution and feature documents only. Uncommitted edits remain visible in the current source views.</p></div></div></main>`;

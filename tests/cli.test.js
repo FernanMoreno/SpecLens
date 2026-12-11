@@ -11,7 +11,7 @@ import { buildStaticPortal, collectSpecKitFiles, parseCliArguments, runCli } fro
 import { createSpecLensServer } from "../server.mjs";
 
 const validSnapshot = overrides => ({
-  name: "Northstar Store",
+  name: "Example Store",
   files: [
     { path: ".specify/memory/constitution.md", content: "# Store principles", lastModified: 0 },
     { path: "specs/001-checkout/spec.md", content: "# Checkout\n\n- FR-001: Pay securely." }
@@ -475,7 +475,7 @@ test("CLI preview remains available when a supported project has no Git reposito
 test("build creates an allowlisted static portal from the selected project", async context => {
   const parent = await mkdtemp(path.join(os.tmpdir(), "speclens export "));
   context.after(() => rm(parent, { recursive: true, force: true }));
-  const projectRoot = path.join(parent, "Northstar workspace");
+  const projectRoot = path.join(parent, "SpecLens workspace");
   const outputPath = path.join(parent, "site export");
   await writeFixtureFile(projectRoot, ".specify/memory/constitution.md", "# Private principles");
   await writeFixtureFile(projectRoot, "specs/001-checkout/spec.md", "# CLI Checkout\n\n- FR-001: Confirm the order.");

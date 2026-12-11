@@ -27,7 +27,7 @@ SpecLens reads project files and presents them in a local interface. Each item l
 
 ### Screenshots
 
-The screenshots show **Northstar Commerce**, the example project included with SpecLens.
+The screenshots illustrate the interface with example content. The project data shown in them is not included in the repository or installation.
 
 <p align="center">
   <img src="docs/screenshots/overview.png" alt="SpecLens overview with features, requirements, stories, and tasks" width="100%" />
@@ -60,22 +60,23 @@ From the root of the project you want to inspect, add SpecLens as a development 
 
 ```bash
 pnpm add -D github:FernanMoreno/SpecLens#main
-pnpm exec speclens --project .
+pnpm exec speclens preview --project .
 ```
 
-`pnpm` installs SpecLens and its dependencies in your project. The `speclens` command opens the reader. `specify` remains the GitHub Spec Kit CLI for creating and managing its artifacts. SpecLens prints the local address to open.
+`pnpm` installs SpecLens and its dependencies in your project. The `speclens` command opens the reader. `specify` remains the GitHub Spec Kit CLI for creating and managing its artifacts. SpecLens prints the local address to open. The default port is 4400. Set another with `--port`, for example `pnpm exec speclens preview --project . --port 4401`; use `--port 0` to let the operating system choose an available port.
 
 ### Run from a repository checkout
 
-Use this option to inspect another project from a local SpecLens checkout or to work on SpecLens itself. If runtime dependencies are missing, the CLI installs them from `pnpm-lock.yaml`. This requires pnpm or Corepack.
+Use this option to inspect another project from a local SpecLens checkout or to work on SpecLens itself. Run `pnpm install` once, then start the CLI with `pnpm speclens`.
 
 ```powershell
 git clone https://github.com/FernanMoreno/SpecLens.git
 cd SpecLens
-node cli.js preview --project "C:\path\to\my-project"
+pnpm install
+pnpm speclens preview --project "C:\path\to\my-project"
 ```
 
-Open the local address printed by the CLI, usually [http://127.0.0.1:4400](http://127.0.0.1:4400). To open this repository, run `node cli.js preview` without `--project`.
+Open the local address printed by the CLI, usually [http://127.0.0.1:4400](http://127.0.0.1:4400). To open this repository, run `pnpm speclens preview` without `--project`.
 
 ### What you can explore
 
@@ -115,16 +116,16 @@ Files are shown in their original text form. A SpecLens-registered adapter can p
 
 ```powershell
 # Preview the current project
-node cli.js preview
+pnpm speclens preview
 
 # Select a project or use an available port
-node cli.js preview --project "C:\path\to\another-project" --port 0
+pnpm speclens preview --project "C:\path\to\another-project" --port 0
 
 # Build a read-only static site
-node cli.js build --project "C:\path\to\my-project" --out .\speclens-site
+pnpm speclens build --project "C:\path\to\my-project" --out .\speclens-site
 
 # Show available commands
-node cli.js --help
+pnpm speclens --help
 ```
 
 The local server uses `127.0.0.1`. SpecLens processes project files on your machine. A static site contains a snapshot of recognized artifacts, so review its contents before sharing it.
@@ -133,8 +134,8 @@ The local server uses `127.0.0.1`. SpecLens processes project files on your mach
 
 ```powershell
 pnpm install
-node cli.js preview --project .
-node --test
+pnpm speclens preview --project .
+pnpm test
 ```
 
 See the [CLI guide](specs/011-cli-preview-export/quickstart.md) for more examples.
@@ -157,7 +158,7 @@ SpecLens lee los archivos de un proyecto y los presenta en una interfaz local. C
 
 ### Capturas
 
-Las capturas muestran **Northstar Commerce**, el proyecto de ejemplo incluido en SpecLens.
+Las capturas ilustran la interfaz con datos de ejemplo. Los datos que aparecen en ellas no se incluyen en el repositorio ni en la instalación.
 
 <p align="center">
   <img src="docs/screenshots/overview.png" alt="Resumen de SpecLens con funcionalidades, requisitos, historias y tareas" width="100%" />
@@ -190,22 +191,23 @@ Desde la raíz del proyecto que quieres consultar, instala SpecLens como depende
 
 ```bash
 pnpm add -D github:FernanMoreno/SpecLens#main
-pnpm exec speclens --project .
+pnpm exec speclens preview --project .
 ```
 
-`pnpm` instala SpecLens y sus dependencias en el proyecto. El comando `speclens` abre el lector. `specify` sigue siendo el CLI de GitHub Spec Kit para crear y gestionar sus artefactos. SpecLens muestra la dirección local que debes abrir.
+`pnpm` instala SpecLens y sus dependencias en el proyecto. El comando `speclens` abre el lector. `specify` sigue siendo el CLI de GitHub Spec Kit para crear y gestionar sus artefactos. SpecLens muestra la dirección local que debes abrir. El puerto predeterminado es 4400. Elige otro con `--port`, por ejemplo `pnpm exec speclens preview --project . --port 4401`; usa `--port 0` para que el sistema asigne uno disponible.
 
 ### Ejecutar desde una copia del repositorio
 
-Usa esta opción para consultar otro proyecto desde tu copia local de SpecLens o para trabajar en el propio lector. Si faltan dependencias de ejecución, la CLI las instala desde `pnpm-lock.yaml`. Necesitas pnpm o Corepack.
+Usa esta opción para consultar otro proyecto desde tu copia local de SpecLens o para trabajar en el lector. Ejecuta `pnpm install` una vez y luego usa `pnpm speclens` para iniciar la CLI.
 
 ```powershell
 git clone https://github.com/FernanMoreno/SpecLens.git
 cd SpecLens
-node cli.js preview --project "C:\ruta\a\mi-proyecto"
+pnpm install
+pnpm speclens preview --project "C:\ruta\a\mi-proyecto"
 ```
 
-Abre la dirección local que muestra la CLI, normalmente [http://127.0.0.1:4400](http://127.0.0.1:4400). Para abrir este repositorio, ejecuta `node cli.js preview` sin `--project`.
+Abre la dirección local que muestra la CLI, normalmente [http://127.0.0.1:4400](http://127.0.0.1:4400). Para abrir este repositorio, ejecuta `pnpm speclens preview` sin `--project`.
 
 ### Qué puedes consultar
 
@@ -245,16 +247,16 @@ Los archivos se muestran en su formato de texto original. Un adaptador registrad
 
 ```powershell
 # Vista previa del proyecto actual
-node cli.js preview
+pnpm speclens preview
 
 # Cambiar de proyecto o pedir un puerto libre
-node cli.js preview --project "C:\ruta\a\otro-proyecto" --port 0
+pnpm speclens preview --project "C:\ruta\a\otro-proyecto" --port 0
 
 # Crear un portal estático de solo lectura
-node cli.js build --project "C:\ruta\a\mi-proyecto" --out .\speclens-site
+pnpm speclens build --project "C:\ruta\a\mi-proyecto" --out .\speclens-site
 
 # Consultar los comandos disponibles
-node cli.js --help
+pnpm speclens --help
 ```
 
 El servidor local usa `127.0.0.1`. SpecLens procesa los archivos en tu equipo. El sitio estático contiene una copia de los artefactos reconocidos; revisa su contenido antes de compartirlo.
@@ -263,8 +265,8 @@ El servidor local usa `127.0.0.1`. SpecLens procesa los archivos en tu equipo. E
 
 ```powershell
 pnpm install
-node cli.js preview --project .
-node --test
+pnpm speclens preview --project .
+pnpm test
 ```
 
 Consulta la [guía de uso de la CLI](specs/011-cli-preview-export/quickstart.md) para ver más ejemplos.

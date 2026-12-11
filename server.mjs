@@ -8,9 +8,9 @@ import { resolveMermaidBrowserAsset } from "./mermaid-assets.mjs";
 const appRoot = path.dirname(fileURLToPath(import.meta.url));
 export const STATIC_ASSET_PATHS = Object.freeze([
   "app.js",
+  "document-labels.js",
   "speclens-mark.svg",
   "styles.css",
-  "sample-data.js",
   "project-data.js",
   "git-history.js",
   "packages/core/index.js",

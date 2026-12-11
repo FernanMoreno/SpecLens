@@ -11,10 +11,10 @@
   },
   "files": [
     "app.js",
+    "document-labels.js",
     "speclens-mark.svg",
     "index.html",
     "styles.css",
-    "sample-data.js",
     "project-data.js",
     "git-history.js",
     "server.mjs",
@@ -28,6 +28,7 @@
     "README.md"
   ],
   "scripts": {
+    "speclens": "node cli.js",
     "test": "node --test"
   },
   "engines": {

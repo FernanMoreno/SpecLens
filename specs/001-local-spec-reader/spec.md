@@ -2,7 +2,7 @@
 
 ## Summary
 
-Give a developer or product teammate a useful visual overview of a Spec Kit project by reading the Markdown already present in its repository. The first release is a local, read-only browser experience and includes an example project so the interface is useful before a project is loaded.
+Give a developer or product teammate a useful visual overview of a Spec Kit project by reading the Markdown already present in its repository. The local browser experience starts without project data and asks the user to open a project folder.
 
 ## User Stories
 
@@ -44,7 +44,7 @@ As a developer, I want the viewer to process a folder locally so that I can expl
 
 ## Functional Requirements
 
-- FR-001: Show an example project when the viewer first opens.
+- FR-001: Start without preloaded project data and prompt the user to open a project folder.
 - FR-002: Load Markdown files selected from a local project folder without uploading their contents.
 - FR-003: Discover feature documents under `specs/<feature>/` using recognized Spec Kit filenames.
 - FR-004: Render overview, constitution, feature reader, requirements, source-authored diagrams, and history views.

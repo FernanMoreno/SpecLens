@@ -4,16 +4,35 @@ import * as appModule from "../app.js";
 import { extractMarkdownHeadings, filterRequirements, getDataModelDiagramLayout, getRequirements, getStories, getStoryRelatedRequirements, getTaskStats, getTraceabilityGraph, getTraceabilityLinks, getValidationIssues, openSourceLocation, openValidationLocation, parseProject, parseProjectSnapshot, renderArchitecturePage, renderExtensionArtifactsPage, renderHistoryPage, renderMarkdown, renderTraceabilityPage, renderValidationPanel, state } from "../app.js";
 import { extractApiOperations, extractDataModelDiagrams, extractMermaidDiagrams, parseSpecKitProject } from "../packages/core/index.js";
 
+function makeRequirementsProject() {
+  return parseProjectSnapshot({
+    name: "Payments",
+    files: [{
+      path: "specs/payments/spec.md",
+      content: [
+        "# Payment system",
+        "",
+        "## Functional Requirements",
+        "- FR-001: Accept payments.",
+        "- FR-002: Send a receipt.",
+        "",
+        "## Non-functional Requirements",
+        "- NFR-001: Respond in under 3 seconds."
+      ].join("\n")
+    }]
+  });
+}
+
 test("parses an embedded project snapshot with the same source-backed model as folder loading", () => {
   const project = parseProjectSnapshot({
-    name: "Static Northstar",
+    name: "Static Checkout",
     files: [
       { path: ".specify/memory/constitution.md", content: "# Principles", lastModified: 1_767_264_000_000 },
       { path: "specs/001-checkout/spec.md", content: "# Checkout\n\n- FR-001: Pay securely.", lastModified: 1_767_264_100_000 }
     ]
   });
 
-  assert.equal(project.name, "Static Northstar");
+  assert.equal(project.name, "Static Checkout");
   assert.equal(project.source, "Local Spec Kit project");
   assert.equal(project.constitution.content, "# Principles");
   assert.equal(project.features[0].slug, "001-checkout");
@@ -41,7 +60,7 @@ test("preserves optional history metadata when parsing an embedded project snaps
 
 test("renders and filters source-backed Git history by feature and document type", () => {
   const project = parseProjectSnapshot({
-    name: "Northstar",
+    name: "Checkout project",
     files: [
       { path: "specs/001-checkout/spec.md", content: "# Checkout" },
       { path: "specs/001-checkout/tasks.md", content: "# Tasks" },
@@ -119,7 +138,7 @@ test("renders first-parent text diffs, rename paths, inert patch text, and curre
     }]
   };
   const project = parseProjectSnapshot({
-    name: "Northstar",
+    name: "Checkout project",
     files: [
       { path: ".specify/memory/constitution.md", content: "# Current constitution" },
       { path: "specs/001-checkout/spec.md", content: "# Checkout" },
@@ -148,18 +167,19 @@ test("renders first-parent text diffs, rename paths, inert patch text, and curre
   assert.match(page, /specs\/001-checkout\/research\.md/);
 });
 
-test("reads functional and non-functional requirements from the example project model", () => {
-  const requirements = getRequirements();
-  assert.equal(requirements.length, 14);
-  assert.equal(new Set(requirements.map(requirement => requirement.id)).size, 14);
-  assert.equal(requirements.filter(requirement => requirement.type === "Functional").length, 12);
-  assert.equal(requirements.filter(requirement => requirement.type === "Non-functional").length, 2);
+test("reads functional and non-functional requirements from project files", () => {
+  const project = makeRequirementsProject();
+  const requirements = getRequirements(project);
+  assert.equal(requirements.length, 3);
+  assert.equal(new Set(requirements.map(requirement => requirement.id)).size, 3);
+  assert.equal(requirements.filter(requirement => requirement.type === "Functional").length, 2);
+  assert.equal(requirements.filter(requirement => requirement.type === "Non-functional").length, 1);
   assert.equal(requirements.find(requirement => requirement.id === "NFR-001").feature, "Payment system");
   assert.equal(requirements.find(requirement => requirement.id === "NFR-001").source.path, "specs/payments/spec.md");
 });
 
 test("searches requirement identifiers without mixing FR, NFR, or prose matches", () => {
-  const requirements = getRequirements();
+  const requirements = getRequirements(makeRequirementsProject());
   const exactId = filterRequirements(requirements, "FR-001");
   const partialId = filterRequirements(requirements, "FR-00");
   const nonFunctional = filterRequirements(requirements, "NFR-001");
@@ -172,16 +192,27 @@ test("searches requirement identifiers without mixing FR, NFR, or prose matches"
   assert.ok(nonFunctional.every(requirement => requirement.id === "NFR-001"));
 });
 
-test("keeps the example overview totals stable through the shared model", () => {
-  assert.equal(state.project.features.length, 4);
-  assert.equal(getRequirements().length, 14);
-  assert.equal(getStories().length, 7);
-  assert.deepEqual(getTaskStats(), { total: 25, done: 15, percent: 60 });
+test("starts without loading a built-in project", () => {
+  assert.equal(state.project.name, "No project selected");
+  assert.equal(state.project.features.length, 0);
+  assert.equal(getRequirements().length, 0);
+  assert.equal(getStories().length, 0);
+  assert.deepEqual(getTaskStats(), { total: 0, done: 0, percent: 0 });
 });
 
-test("includes a source-backed example Payments API contract with two operations", () => {
-  const payments = state.project.features.find(feature => feature.slug === "payments");
-  const operations = extractApiOperations(state.project).filter(operation => operation.featureSlug === "payments");
+test("extracts API operations from a project contract", () => {
+  const project = parseProjectSnapshot({
+    name: "Payments",
+    files: [
+      { path: "specs/payments/spec.md", content: "# Payments" },
+      {
+        path: "specs/payments/api-contract.md",
+        content: "# Payments API\n\n## POST /payments - Create a payment\n\nThe client supplies an idempotency key so retries do not create duplicate charges.\n\n## GET /payments/{paymentId} - Read payment status\n\nReturns the latest status of a payment intent."
+      }
+    ]
+  });
+  const payments = project.features.find(feature => feature.slug === "payments");
+  const operations = extractApiOperations(project).filter(operation => operation.featureSlug === "payments");
 
   assert.ok(payments.docs["api-contract"]);
   assert.deepEqual(operations.map(operation => [operation.method, operation.path]), [
@@ -193,8 +224,15 @@ test("includes a source-backed example Payments API contract with two operations
 });
 
 test("extracts user stories and their priorities from feature specifications", () => {
-  const stories = getStories();
-  assert.equal(stories.length, 7);
+  const project = parseProjectSnapshot({
+    name: "Shop",
+    files: [
+      { path: "specs/payments/spec.md", content: "# Payments\n\n### User Story 1 - Purchase a product (Priority: P1)\n\nAs a customer, I want to pay securely." },
+      { path: "specs/user-management/spec.md", content: "# User management\n\n### User Story 1 - Change a member's role (Priority: P2)\n\nAs an owner, I want to change a role." }
+    ]
+  });
+  const stories = getStories(project);
+  assert.equal(stories.length, 2);
   assert.equal(stories.find(story => story.title === "Purchase a product").priority, "P1");
   assert.equal(stories.find(story => story.title === "Change a member's role").feature, "User management");
 });
@@ -456,9 +494,25 @@ test("renders stories as source-backed cards with explicit scenario and requirem
   assert.match(html, /data-story-line="13"[^>]*>FR-001</);
   assert.match(html, /This additional context remains visible\./);
   assert.match(html, /<h3 id="functional-requirements"/);
-  assert.equal(openSourceLocation("authentication", "specs/authentication/spec.md", 7), true);
-  assert.equal(state.sourceLine, 7);
-  assert.equal(state.sourcePath, "specs/authentication/spec.md");
+  const previous = {
+    project: state.project,
+    page: state.page,
+    featureSlug: state.featureSlug,
+    doc: state.doc,
+    sourceLine: state.sourceLine,
+    sourcePath: state.sourcePath
+  };
+  try {
+    state.project = parseProjectSnapshot({
+      name: "Authentication",
+      files: [{ path: "specs/authentication/spec.md", content: markdown }]
+    });
+    assert.equal(openSourceLocation("authentication", "specs/authentication/spec.md", 7), true);
+    assert.equal(state.sourceLine, 7);
+    assert.equal(state.sourcePath, "specs/authentication/spec.md");
+  } finally {
+    Object.assign(state, previous);
+  }
 });
 
 test("keeps incomplete acceptance content readable without creating scenario cards", () => {
@@ -1025,7 +1079,7 @@ function makeDataModelProject() {
 
 test("renders authored Mermaid diagrams in feature-scoped tabs and keeps the ER layout helper stable", () => {
   const project = makeDataModelProject();
-  const sampleModel = extractDataModelDiagrams(state.project).find(diagram => diagram.featureSlug === "authentication");
+  const sampleModel = extractDataModelDiagrams(project).find(diagram => diagram.featureSlug === "001-alpha");
   const scoped = renderArchitecturePage(project, { scope: "001-alpha" });
   const allFeatures = renderArchitecturePage(project, { scope: "*" });
   const layoutInput = {

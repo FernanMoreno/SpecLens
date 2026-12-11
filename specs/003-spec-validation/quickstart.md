@@ -10,12 +10,10 @@
 From the repository root:
 
 ```powershell
-node server.mjs
+pnpm speclens preview --project "C:\path\to\project"
 ```
 
-Open `http://localhost:4400`, choose **Open project**, and select the project folder.
-
-Before loading another folder, the included example project should show the validation clean state in **Requirements**.
+Open the local address printed by the CLI and review **Requirements** for the selected project.
 
 ## Review validation
 

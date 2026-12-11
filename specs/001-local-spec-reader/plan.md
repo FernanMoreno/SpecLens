@@ -8,7 +8,7 @@ The preview is a local browser application served by a small Node.js HTTP server
 
 - `index.html` supplies the application shell and folder picker.
 - `app.js` owns navigation, project parsing, lightweight Markdown rendering, extraction, search, and rendering.
-- `sample-data.js` supplies a realistic example Spec Kit project.
+- `document-labels.js` supplies labels for the recognized feature documents.
 - `styles.css` contains the responsive visual system and light/dark themes.
 - `packages/core/` extracts diagrams and source locations from feature documents.
 - `mermaid-assets.mjs` exposes installed Mermaid browser modules to the local preview and static build.
@@ -21,7 +21,7 @@ Treat `specs/<feature>/<document>.md` as the feature boundary. Recognize support
 
 ## Risks and follow-up
 
-- Browser directory selection support varies by browser; show the example project as the fallback experience.
+- Browser directory selection support varies by browser; show an empty state that asks the user to open a project.
 - Mermaid syntax support follows the installed Mermaid version; when a diagram cannot render, its original source remains available.
 - Markdown parsing is intentionally small and may not cover every extension or custom template.
 
