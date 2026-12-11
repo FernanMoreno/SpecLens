@@ -1124,7 +1124,7 @@ export function parseSpecKitProject({ name, files = [], extensions = [], install
   const normalizedInstalledExtensions = normalizeInstalledExtensions(installedExtensions);
   if (normalizedInstalledExtensions.some(extension => extension.id === "improve")
     && !normalizedExtensions.some(extension => extension.id === "improve")) {
-    normalizedExtensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+    normalizedExtensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"] });
     normalizedExtensions.sort((left, right) => left.id.localeCompare(right.id));
   }
 

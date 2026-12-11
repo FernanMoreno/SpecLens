@@ -118,7 +118,7 @@ function normalizeProjectSnapshot(snapshot) {
   const extensions = inferExtensionDefinitions(snapshot.files, configuredExtensions);
   if (installedExtensions.some(extension => extension.id === "improve")
     && !extensions.some(extension => extension.id === "improve")) {
-    extensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+    extensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"] });
     extensions.sort((left, right) => left.id.localeCompare(right.id));
   }
 

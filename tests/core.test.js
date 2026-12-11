@@ -111,7 +111,7 @@ test("returns empty semantic collections for a project with no recognized files"
   assert.deepEqual(project.tasks, []);
 });
 
-test("keeps generic extension folders separate from feature documents and adapts Improve when present", () => {
+test("keeps Improve outputs as generic text and separates extension folders from feature documents", () => {
   const project = parseSpecKitProject({
     name: "Extension fixture",
     files: [
@@ -123,15 +123,16 @@ test("keeps generic extension folders separate from feature documents and adapts
   });
 
   assert.deepEqual(project.extensions.map(extension => [extension.id, extension.adapter, extension.paths]), [
-    ["improve", "improve", ["specs/improves"]],
+    ["improve", "generic", ["specs/improves"]],
     ["quality-review", "generic", ["specs/quality-review"]]
   ]);
   assert.deepEqual(project.extensionArtifacts.map(artifact => [artifact.extensionId, artifact.path]), [
     ["improve", "specs/improves/001-reduce-retries.md"],
     ["quality-review", "specs/quality-review/summary.txt"]
   ]);
-  assert.equal(project.extensionArtifacts[0].status, "TODO");
-  assert.equal(project.extensionArtifacts[0].priority, "P1");
+  assert.equal(project.extensionArtifacts[0].status, "");
+  assert.equal(project.extensionArtifacts[0].priority, "");
+  assert.match(project.extensionArtifacts[0].content, /status: TODO/);
   assert.doesNotMatch(JSON.stringify(project.extensionArtifacts), /Feature-local note/);
 });
 
@@ -144,7 +145,7 @@ test("keeps installed extensions visible before their outputs exist", () => {
 
   assert.deepEqual(project.installedExtensions.map(extension => extension.id), ["brownfield", "improve"]);
   assert.deepEqual(project.extensions.find(extension => extension.id === "improve"), {
-    id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve"
+    id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "generic"
   });
   assert.deepEqual(project.extensionArtifacts, []);
 });

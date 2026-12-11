@@ -1275,7 +1275,7 @@ export function renderExtensionArtifactsPage(project = state.project) {
   const definitionMap = new Map((Array.isArray(project?.extensions) ? project.extensions : []).map(extension => [extension.id, extension]));
   for (const installed of project?.installedExtensions || []) {
     if (installed.id === "improve" && !definitionMap.has("improve")) {
-      definitionMap.set("improve", { id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+      definitionMap.set("improve", { id: "improve", name: "Improve", paths: ["specs/improves"] });
     } else if (!definitionMap.has(installed.id)) {
       definitionMap.set(installed.id, { id: installed.id, name: installed.name || installed.id, paths: [], adapter: "generic", installedOnly: true });
     }
@@ -1290,7 +1290,6 @@ export function renderExtensionArtifactsPage(project = state.project) {
     artifacts: [],
     unassigned: false,
     installed: installedIds.has(extension.id),
-    adapter: extension.adapter || "generic"
   }]));
   const unassignedArtifacts = [];
   for (const artifact of artifacts) {
@@ -1306,7 +1305,6 @@ export function renderExtensionArtifactsPage(project = state.project) {
         artifacts: [],
         unassigned: false,
         installed: installedIds.has(extensionId),
-        adapter: "generic"
       });
     }
     extensionGroups.get(extensionId).artifacts.push(artifact);
@@ -1347,13 +1345,16 @@ export function renderExtensionArtifactsPage(project = state.project) {
     const dependencies = artifact.depends?.length
       ? `<div class="extension-artifact-dependencies"><strong>Depends on</strong><span>${artifact.depends.map(escapeHtml).join(" · ")}</span></div>`
       : "";
-    return `<article class="extension-artifact-card"><header class="extension-artifact-heading"><div><span class="eyebrow">${escapeHtml(artifact.extensionName)}</span><h2>${escapeHtml(artifact.title)}</h2></div><div class="extension-artifact-actions"><span class="extension-adapter-tag">${escapeHtml(artifact.adapterLabel)} adapter</span>${editSourceControl(artifact.path, 1, "Edit artifact")}</div></header><div class="extension-artifact-meta">${metadata}<span class="extension-artifact-tag">${escapeHtml(artifact.format.toUpperCase())}</span><code>${escapeHtml(artifact.path)}</code></div>${artifact.plannedAt ? `<p class="extension-artifact-planned">Audited at <code>${escapeHtml(artifact.plannedAt)}</code></p>` : ""}${dependencies}<details class="extension-artifact-details"><summary>Read artifact</summary>${body}</details></article>`;
+    const adapterTag = artifact.adapterId && artifact.adapterId !== "generic"
+      ? `<span class="extension-adapter-tag">${escapeHtml(artifact.adapterLabel)} adapter</span>`
+      : "";
+    return `<article class="extension-artifact-card"><header class="extension-artifact-heading"><div><span class="eyebrow">${escapeHtml(artifact.extensionName)}</span><h2>${escapeHtml(artifact.title)}</h2></div><div class="extension-artifact-actions">${adapterTag}${editSourceControl(artifact.path, 1, "Edit artifact")}</div></header><div class="extension-artifact-meta">${metadata}<span class="extension-artifact-tag">${escapeHtml(artifact.format.toUpperCase())}</span><code>${escapeHtml(artifact.path)}</code></div>${artifact.plannedAt ? `<p class="extension-artifact-planned">Audited at <code>${escapeHtml(artifact.plannedAt)}</code></p>` : ""}${dependencies}<details class="extension-artifact-details"><summary>Read artifact</summary>${body}</details></article>`;
   }).join("");
 
   const selectedContent = selectedArtifacts.length
     ? `<div class="extension-artifact-list">${cards}</div>`
-    : `<section class="extension-artifact-empty"><div class="artifact-empty-mark">${icon("file", 21)}</div><h2>No artifacts found for ${escapeHtml(selectedGroup.name)}</h2><p>${selectedGroup.adapter === "improve" ? `Improve prompts appear here when generated under <code>specs/improves/</code>. No prompts were found in that folder.` : selectedGroup.installed ? `Spec Kit reports ${escapeHtml(selectedGroup.name)} as installed, but it does not declare a separate output folder. Its files stay in the standard Spec Kit views unless you map them in <code>.speclens.json</code>.` : `No matching text outputs were discovered in this extension’s declared folders. Add a mapping in <code>.speclens.json</code> if its outputs are stored elsewhere.`}</p></section>`;
-  return `<main class="page-content extension-artifacts-page"><div class="page-intro simple-intro"><div><div class="eyebrow">EXTENSION OUTPUT</div><h1>Extension artifacts</h1><p>Browse and edit one extension at a time. Raw text is available for every artifact, with structured fields when an adapter is available.</p></div><span class="subtle-tag">${editState}</span></div>${selection}<section class="extension-artifact-selection"><div><span class="eyebrow">SELECTED EXTENSION</span><h2>${escapeHtml(selectedGroup.name)}</h2><p>${selectedArtifacts.length} ${selectedArtifacts.length === 1 ? "artifact" : "artifacts"}${selectedGroup.installed ? " · installed in Spec Kit" : " · discovered by output path"}${selectedGroup.adapter === "improve" ? " · Improve adapter" : ""}${selectedGroup.unassigned ? " · files without an extension mapping" : ""}</p></div></section>${selectedContent}</main>`;
+    : `<section class="extension-artifact-empty"><div class="artifact-empty-mark">${icon("file", 21)}</div><h2>No artifacts found for ${escapeHtml(selectedGroup.name)}</h2><p>${selectedGroup.id === "improve" ? `Improve outputs appear here when generated under <code>specs/improves/</code>. No files were found in that folder.` : selectedGroup.installed ? `Spec Kit reports ${escapeHtml(selectedGroup.name)} as installed, but it does not declare a separate output folder. Its files stay in the standard Spec Kit views unless you map them in <code>.speclens.json</code>.` : `No matching text outputs were discovered in this extension’s declared folders. Add a mapping in <code>.speclens.json</code> if its outputs are stored elsewhere.`}</p></section>`;
+  return `<main class="page-content extension-artifacts-page"><div class="page-intro simple-intro"><div><div class="eyebrow">EXTENSION OUTPUT</div><h1>Extension artifacts</h1><p>Browse and edit one extension at a time. Raw text is available for every artifact, with structured fields when an adapter is available.</p></div><span class="subtle-tag">${editState}</span></div>${selection}<section class="extension-artifact-selection"><div><span class="eyebrow">SELECTED EXTENSION</span><h2>${escapeHtml(selectedGroup.name)}</h2><p>${selectedArtifacts.length} ${selectedArtifacts.length === 1 ? "artifact" : "artifacts"}${selectedGroup.installed ? " · installed in Spec Kit" : " · discovered by output path"}${selectedGroup.unassigned ? " · files without an extension mapping" : ""}</p></div></section>${selectedContent}</main>`;
 }
 
 function focusPageStart() {

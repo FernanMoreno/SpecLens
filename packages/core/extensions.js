@@ -74,7 +74,6 @@ export function inferExtensionDefinitions(files = [], definitions = [], addition
     if (configuredById.has(baseId)) {
       const configuredExtension = configuredById.get(baseId);
       if (!configuredExtension.paths.includes(root)) configuredExtension.paths.push(root);
-      if (baseId === "improve") configuredExtension.adapter = "improve";
       return;
     }
     let id = baseId;
@@ -84,7 +83,7 @@ export function inferExtensionDefinitions(files = [], definitions = [], addition
       id,
       name: id === "improve" ? "Improve" : `${match[1].replace(/[-_]+/g, " ").replace(/\b\w/g, character => character.toUpperCase())}${id === baseId ? "" : ` (${suffix - 1})`}`,
       paths: [],
-      adapter: id === "improve" ? "improve" : "generic"
+      adapter: "generic"
     };
     if (!candidate.paths.includes(root)) candidate.paths.push(root);
     candidates.set(id, candidate);
@@ -194,74 +193,12 @@ function extensionFor(filePath) {
   return filePath.split("/").at(-1).match(/\.([^.]+)$/)?.[1]?.toLowerCase() || "text";
 }
 
-function parseYamlFrontmatter(content) {
-  const lines = String(content).replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
-  if (lines[0]?.trim() !== "---") return {};
-  const closingIndex = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
-  if (closingIndex < 0) return {};
-
-  const metadata = {};
-  let activeListKey = "";
-  for (const line of lines.slice(1, closingIndex)) {
-    const listItem = line.match(/^\s+-\s+(.+?)\s*$/);
-    if (listItem && activeListKey) {
-      metadata[activeListKey].push(stripYamlScalar(listItem[1]));
-      continue;
-    }
-    const entry = line.match(/^([a-z][a-z0-9_-]*):(?:\s*(.*))?$/i);
-    if (!entry) {
-      activeListKey = "";
-      continue;
-    }
-    const key = entry[1].toLowerCase();
-    const value = (entry[2] || "").trim();
-    if (!value) {
-      metadata[key] = [];
-      activeListKey = key;
-    } else {
-      metadata[key] = value.startsWith("[") && value.endsWith("]")
-        ? value.slice(1, -1).split(",").map(item => stripYamlScalar(item)).filter(Boolean)
-        : stripYamlScalar(value);
-      activeListKey = "";
-    }
-  }
-  return metadata;
-}
-
-function stripYamlScalar(value) {
-  const text = String(value).trim();
-  if ((text.startsWith("\"") && text.endsWith("\"")) || (text.startsWith("'") && text.endsWith("'"))) return text.slice(1, -1);
-  return text.replace(/\s+#.*$/, "").trim();
-}
-
-function parseImproveArtifact(artifact) {
-  const frontmatter = parseYamlFrontmatter(artifact.content);
-  const status = typeof frontmatter.status === "string" ? frontmatter.status.toUpperCase() : "";
-  const acceptedStatuses = new Set(["TODO", "DONE", "REJECTED"]);
-  const depends = Array.isArray(frontmatter.depends)
-    ? frontmatter.depends
-    : typeof frontmatter.depends === "string" && frontmatter.depends ? [frontmatter.depends] : [];
-  return {
-    status: acceptedStatuses.has(status) ? status : "",
-    priority: typeof frontmatter.priority === "string" ? frontmatter.priority : "",
-    plannedAt: typeof frontmatter.planned_at === "string" ? frontmatter.planned_at : "",
-    depends,
-    category: typeof frontmatter.category === "string" ? frontmatter.category : ""
-  };
-}
-
 const builtInAdapters = [
-  {
-    id: "improve",
-    label: "Improve",
-    matches: artifact => /^specs\/improves\/[^/]+\.md$/i.test(artifact.path),
-    parse: parseImproveArtifact
-  },
   {
     id: "generic",
     label: "Generic text",
     matches: () => true,
-    parse: () => ({ status: "", priority: "", plannedAt: "", depends: [], category: "" })
+    parse: () => ({})
   }
 ];
 
@@ -289,7 +226,7 @@ export function parseExtensionArtifacts(files, definitions = [], adapters = []) 
   return sortedFiles.map(file => {
     const definition = definitionForPath(file.path, normalizedDefinitions);
     const inferredImprove = /^specs\/improves\/[^/]+\.md$/i.test(file.path);
-    const requestedAdapter = definition?.adapter || (inferredImprove ? "improve" : "generic");
+    const requestedAdapter = definition?.adapter || "generic";
     const adapterInput = { path: file.path, content: file.content, format: extensionFor(file.path) };
     const adapter = availableAdapters.find(candidate => candidate.id === requestedAdapter)
       || availableAdapters.find(candidate => candidate.matches(adapterInput))

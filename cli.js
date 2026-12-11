@@ -200,7 +200,7 @@ export async function collectSpecKitFiles(projectDirectory = process.cwd()) {
   const extensions = [...configuredExtensions];
   if (installedExtensions.some(extension => extension.id === "improve")
     && !extensions.some(extension => extension.id === "improve")) {
-    extensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve" });
+    extensions.push({ id: "improve", name: "Improve", paths: ["specs/improves"] });
   }
   let constitution = await inspectFile(projectRoot, ".specify/memory/constitution.md");
   if (!constitution) constitution = await inspectFile(projectRoot, "constitution.md");

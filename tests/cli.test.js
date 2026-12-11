@@ -181,7 +181,7 @@ test("collects generic outputs from separate extension folders and configured ro
   ]);
   assert.deepEqual(snapshot.extensions.map(extension => [extension.id, extension.adapter]), [
     ["custom-audit", "generic"],
-    ["improve", "improve"],
+    ["improve", "generic"],
     ["quality-review", "generic"]
   ]);
   assert.doesNotMatch(JSON.stringify(snapshot), /must stay with feature source/);
@@ -195,7 +195,7 @@ test("reads installed Spec Kit extensions and recognizes Improve without generat
 
   assert.deepEqual(snapshot.installedExtensions.map(extension => extension.id), ["brownfield", "improve"]);
   assert.deepEqual(snapshot.extensions.find(extension => extension.id === "improve"), {
-    id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "improve"
+    id: "improve", name: "Improve", paths: ["specs/improves"], adapter: "generic"
   });
   assert.deepEqual(snapshot.files, []);
 });

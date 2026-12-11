@@ -102,7 +102,7 @@ La guía oficial de instalación y uso de Spec Kit está en [github/spec-kit](ht
 
 SpecLens conserva el parsing de los artefactos estándar y añade una vista **Extension files** con un selector para consultar una extensión cada vez. Así, sus artefactos quedan separados y se pueden leer y, en el preview local con permisos de escritura, editar como archivos de texto. La lista combina las salidas detectadas con las extensiones instaladas que aparecen en `.specify/extensions.yml`; una extensión instalada sigue visible aunque aún no haya generado archivos.
 
-Improve se detecta automáticamente en `specs/improves/`. Su adaptador muestra `status`, `priority`, `planned_at`, categoría y dependencias cuando aparecen en el frontmatter. Las salidas de texto en otras carpetas propias bajo `specs/` se agrupan por carpeta; los documentos y notas dentro de carpetas de features permanecen en las vistas estándar. Brownfield no declara una carpeta de salidas propia, así que sus artefactos habituales se siguen mostrando en las vistas estándar hasta que configures una ruta específica.
+Improve se detecta automáticamente en `specs/improves/` y sus archivos se presentan como texto genérico, sin extraer campos de su frontmatter. Las salidas de texto en otras carpetas propias bajo `specs/` se agrupan por carpeta; los documentos y notas dentro de carpetas de features permanecen en las vistas estándar. Brownfield no declara una carpeta de salidas propia, así que sus artefactos habituales se siguen mostrando en las vistas estándar hasta que configures una ruta específica.
 
 Si una extensión escribe fuera de una carpeta propia bajo `specs/` (por ejemplo, dentro de una carpeta de feature), declara sus carpetas de salida en `.speclens.json`:
 
