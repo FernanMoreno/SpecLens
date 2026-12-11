@@ -1,36 +1,4 @@
 {
   "schema_version": "1.0",
-  "extensions": {
-    "improve": {
-      "version": "2.0.0",
-      "source": "local",
-      "manifest_hash": "sha256:af26f3cacde30d28994e21b644731d2559322abb9c441e1d5b818eb3c64fc0df",
-      "enabled": true,
-      "priority": 10,
-      "registered_commands": {
-        "codex": [
-          "speckit.improve.run"
-        ]
-      },
-      "registered_skills": [],
-      "installed_at": "2026-12-10T19:40:47.540006+00:00"
-    },
-    "brownfield": {
-      "version": "1.0.0",
-      "source": "local",
-      "manifest_hash": "sha256:671babc47c752bf18868d0aeeef66f0fc4f37c6cf52622cfa07e8715fb5ac4a6",
-      "enabled": true,
-      "priority": 10,
-      "registered_commands": {
-        "codex": [
-          "speckit.brownfield.scan",
-          "speckit.brownfield.bootstrap",
-          "speckit.brownfield.validate",
-          "speckit.brownfield.migrate"
-        ]
-      },
-      "registered_skills": [],
-      "installed_at": "2026-12-10T19:40:48.845862+00:00"
-    }
-  }
+  "extensions": {}
 }
