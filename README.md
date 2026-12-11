@@ -80,6 +80,8 @@ Open the local address printed by the CLI, usually [http://127.0.0.1:4400](http:
 
 ### What you can explore
 
+For a screen-by-screen explanation, read the [SpecLens user guide](docs/user-guide.md#english).
+
 - Feature specifications and their related documents, with links to the original files.
 - User stories, requirements, and tasks as written in the project.
 - Checklists, clarifications, contracts, and workflows when present.
@@ -210,6 +212,8 @@ pnpm speclens preview --project "C:\ruta\a\mi-proyecto"
 Abre la dirección local que muestra la CLI, normalmente [http://127.0.0.1:4400](http://127.0.0.1:4400). Para abrir este repositorio, ejecuta `pnpm speclens preview` sin `--project`.
 
 ### Qué puedes consultar
+
+Para conocer cada pantalla, consulta la [guía de uso de SpecLens](docs/user-guide.md#espanol).
 
 - Las especificaciones de cada funcionalidad y sus documentos relacionados, con enlaces a los archivos originales.
 - Historias de usuario, requisitos y tareas tal como aparecen en el proyecto.
