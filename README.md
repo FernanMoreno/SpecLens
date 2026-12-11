@@ -5,50 +5,61 @@
 <h1 align="center">SpecLens</h1>
 
 <p align="center">
-  <strong>La capa visual de GitHub Spec Kit.</strong><br />
-  Explora especificaciones, requisitos, historias, tareas y diagramas desde una sola vista local.
+  <strong>Explora y revisa proyectos de GitHub Spec Kit desde el navegador.</strong><br />
+  Requisitos, tareas, diagramas y artefactos de extensiones, enlazados con sus archivos de origen.
 </p>
 
 <p align="center">
   <a href="https://github.com/github/spec-kit">GitHub Spec Kit</a> ·
   Node.js 20+ ·
-  Mermaid local
+  Mermaid incluido
 </p>
 
-SpecLens convierte los artefactos Markdown de un proyecto Spec Kit en un espacio de lectura navegable. Cada dato importante conserva el enlace a su documento y línea de origen. Los archivos del proyecto siguen siendo la fuente de verdad.
+SpecLens lee los archivos de un proyecto y los presenta en una interfaz local. Cada elemento conserva la ruta y la línea de origen para que puedas volver al documento. Los archivos del proyecto siguen siendo la referencia.
 
-## Vista previa
+## Capturas
 
-Capturas actuales de SpecLens con **Northstar Commerce**, el proyecto ficticio incluido para explorar la interfaz.
+Las capturas muestran **Northstar Commerce**, un proyecto de ejemplo incluido en SpecLens.
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="Overview de SpecLens con resumen del proyecto, funcionalidades, requisitos, historias y tareas" width="100%" />
+  <img src="docs/screenshots/overview.png" alt="Resumen de SpecLens con funcionalidades, requisitos, historias y tareas" width="100%" />
   <br />
-  <sub>Overview · especificaciones y progreso del proyecto de un vistazo</sub>
+  <sub>Resumen del proyecto y sus funcionalidades</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/feature-reader.png" alt="Lector de especificaciones con historias de usuario, escenarios de aceptación e índice lateral" width="100%" />
-      <sub>Lector · historias, escenarios y requisitos enlazados a su fuente</sub>
+      <img src="docs/screenshots/feature-reader.png" alt="Lector de especificaciones con historias, escenarios de aceptación e índice lateral" width="100%" />
+      <sub>Lectura de historias, escenarios y requisitos desde sus documentos</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/traceability.png" alt="Mapa de trazabilidad que conecta historias de usuario, tareas y requisitos" width="100%" />
-      <sub>Trazabilidad · relaciones explícitas entre historias, tareas y requisitos</sub>
+      <img src="docs/screenshots/traceability.png" alt="Mapa de trazabilidad entre historias, tareas y requisitos" width="100%" />
+      <sub>Relaciones explícitas entre historias, tareas y requisitos</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <img src="docs/screenshots/diagrams.png" alt="Pestañas de diagramas Mermaid de secuencia, estado y entidades dentro de SpecLens" width="100%" />
-      <sub>Diagramas · varias vistas Mermaid con enlaces al documento de origen</sub>
+      <img src="docs/screenshots/diagrams.png" alt="Diagramas Mermaid con enlaces a los documentos de origen" width="100%" />
+      <sub>Diagramas Mermaid organizados por funcionalidad</sub>
     </td>
   </tr>
 </table>
 
-## Inicio rápido
+## Instalar en un proyecto
 
-Requisito: Node.js 20 o posterior. Al ejecutar `preview` o `build` desde un checkout de SpecLens, la CLI instala sus dependencias desde `pnpm-lock.yaml` si faltan; necesita `pnpm` o Corepack. En ese modo, la instalación ocurre en el checkout de SpecLens.
+Desde la raíz del proyecto que quieres consultar, instala SpecLens como dependencia de desarrollo y ejecútalo:
+
+```bash
+pnpm add -D github:FernanMoreno/SpecLens#main
+pnpm exec speclens --project .
+```
+
+`pnpm` instala SpecLens y sus dependencias en el proyecto. El comando `speclens` abre el lector; `specify` sigue siendo el CLI de GitHub Spec Kit para crear y gestionar sus artefactos. La CLI de SpecLens muestra la dirección local donde puedes abrir el proyecto.
+
+## Ejecutar desde una copia del repositorio
+
+Este modo sirve para revisar otro proyecto desde tu copia local de SpecLens o para trabajar en el propio lector. Si faltan dependencias de ejecución, la CLI las instala desde `pnpm-lock.yaml`. Necesita pnpm o Corepack.
 
 ```powershell
 git clone https://github.com/FernanMoreno/SpecLens.git
@@ -56,55 +67,26 @@ cd SpecLens
 node cli.js preview --project "C:\ruta\a\mi-proyecto"
 ```
 
-Abre la dirección local que muestra la CLI, normalmente [http://127.0.0.1:4400](http://127.0.0.1:4400). Para leer este mismo repositorio, ejecuta `node cli.js preview` sin `--project`.
+Abre la dirección local que muestra la CLI, normalmente [http://127.0.0.1:4400](http://127.0.0.1:4400). Para abrir este repositorio, ejecuta `node cli.js preview` sin `--project`.
 
-El proyecto de ejemplo también está disponible al abrir la aplicación sin una carpeta cargada.
+## Qué puedes consultar
 
-### Instalar en un proyecto concreto
+- Las especificaciones de cada funcionalidad y sus documentos relacionados, con enlaces a su ubicación original.
+- Historias de usuario, requisitos y tareas tal como aparecen en los archivos del proyecto.
+- Checklists, aclaraciones, contratos y flujos de trabajo cuando existen.
+- Relaciones de trazabilidad declaradas mediante identificadores en los documentos. SpecLens no crea relaciones por similitud entre textos.
+- Diagramas Mermaid escritos en los documentos, con acceso a su fuente.
+- Historial Git local de los artefactos reconocidos, hasta 50 revisiones.
+- Archivos de extensiones en una sección propia, donde puedes elegir una extensión y consultar sus artefactos.
+- Edición de archivos desde el lector local. Los cambios se guardan en los documentos del proyecto.
 
-Desde la raíz del proyecto que quieres revisar, instala SpecLens como dependencia de desarrollo y ejecuta su comando:
+Los estados y las relaciones que muestra SpecLens proceden de los archivos. Su presencia no demuestra que se haya ejecutado un comando ni que el trabajo descrito esté implementado.
 
-```bash
-pnpm add -D github:FernanMoreno/SpecLens#main
-pnpm exec speclens --project .
-```
+## Archivos de extensiones
 
-Esto registra SpecLens en el `package.json` y el lockfile del proyecto. El paquete expone el ejecutable `speclens`; `cli.js` es su archivo interno. Las dependencias se instalan en `node_modules` del proyecto mediante `pnpm`. `specify` sigue siendo el CLI de GitHub Spec Kit para generar artefactos; `speclens` abre el lector del proyecto.
+SpecLens detecta carpetas de extensiones bajo `specs/` y lee sus archivos de texto compatibles. También recoge las extensiones declaradas por Spec Kit en `.specify/extensions.yml`. La sección **Extension files** mantiene sus artefactos agrupados: al seleccionar una extensión, se muestran los archivos que le corresponden.
 
-## Qué puedes explorar
-
-- **Overview y lector:** descubre funcionalidades, abre sus documentos reconocidos y vuelve a la línea fuente.
-- **User Stories, Requirements y Tasks:** revisa historias y escenarios, requisitos con sus IDs y el progreso declarado mediante casillas de tareas.
-- **Checklists, Clarifications y Contracts:** consulta artefactos escritos en el proyecto sin presentar archivos ausentes como errores.
-- **Extensiones:** descubre y lee salidas de texto de extensiones de Spec Kit; los adaptadores añaden campos estructurados cuando el formato se conoce.
-- **Traceability:** sigue enlaces explícitos entre requisitos, historias y tareas. SpecLens no deduce relaciones por similitud o cercanía del texto.
-- **Diagrams:** selecciona entre pestañas con los bloques Mermaid escritos en los documentos; cada diagrama conserva su fuente.
-- **History:** revisa commits locales que cambiaron artefactos Spec Kit reconocidos. Se muestran hasta 50 revisiones y el historial es de solo lectura.
-- **Edición contextual:** en el preview local, modifica y guarda el documento desde la vista donde lo encontraste.
-
-SpecLens representa lo que está documentado: no afirma que un comando de Spec Kit se haya ejecutado ni inventa enlaces, diagramas o estados ausentes.
-
-## SpecLens y Spec Kit
-
-Este repositorio está inicializado con [GitHub Spec Kit](https://github.com/github/spec-kit) y su integración de Codex. La constitución está en `.specify/memory/constitution.md`; cada funcionalidad se documenta bajo `specs/<funcionalidad>/` con artefactos como `spec.md`, `plan.md` y `tasks.md`.
-
-SpecLens complementa ese flujo mostrando y enlazando esos archivos. No reemplaza `specify`, no modifica sus plantillas y no añade contenido a las especificaciones por su cuenta. La skill `speclens-diagrams` ayuda a un agente a escribir varios diagramas Mermaid respaldados por las fuentes para verlos como pestañas.
-
-Para instalar las skills del proyecto en Claude Code y añadir su importación, desde esta raíz ejecuta:
-
-```powershell
-node cli.js agent setup --project .
-```
-
-La guía oficial de instalación y uso de Spec Kit está en [github/spec-kit](https://github.com/github/spec-kit).
-
-### Extensiones de Spec Kit
-
-SpecLens conserva el parsing de los artefactos estándar y añade una vista **Extension files** con un selector para consultar una extensión cada vez. Así, sus artefactos quedan separados y se pueden leer y, en el preview local con permisos de escritura, editar como archivos de texto. La lista combina las salidas detectadas con las extensiones instaladas que aparecen en `.specify/extensions.yml`; una extensión instalada sigue visible aunque aún no haya generado archivos.
-
-Improve se detecta automáticamente en `specs/improves/` y sus archivos se presentan como texto genérico, sin extraer campos de su frontmatter. Las salidas de texto en otras carpetas propias bajo `specs/` se agrupan por carpeta; los documentos y notas dentro de carpetas de features permanecen en las vistas estándar. Brownfield no declara una carpeta de salidas propia, así que sus artefactos habituales se siguen mostrando en las vistas estándar hasta que configures una ruta específica.
-
-Si una extensión escribe fuera de una carpeta propia bajo `specs/` (por ejemplo, dentro de una carpeta de feature), declara sus carpetas de salida en `.speclens.json`:
+Si los artefactos están en otra ubicación, puedes declarar sus carpetas en `.speclens.json`. Las rutas se expresan desde la raíz del proyecto:
 
 ```json
 {
@@ -119,9 +101,9 @@ Si una extensión escribe fuera de una carpeta propia bajo `specs/` (por ejemplo
 }
 ```
 
-Los paths son relativos a la raíz del proyecto. SpecLens solo lee formatos de texto conocidos en esas carpetas y no ejecuta código ni instaladores de extensiones. Los archivos que no tengan adaptador se muestran como texto original y se agrupan bajo la extensión declarada; así se pueden añadir extensiones nuevas sin incorporarlas al parser principal. La instalación automática de `preview` y `build` cubre las dependencias propias de SpecLens. Para aportar vistas estructuradas, el código de la aplicación puede registrar un `ExtensionArtifactAdapter` con `registerExtensionAdapter`; el repositorio leído no puede cargar ni ejecutar adaptadores propios. Los portales estáticos siguen siendo de solo lectura.
+Los archivos se muestran en su formato original. Un adaptador registrado por SpecLens puede añadir una vista estructurada para formatos conocidos. El lector procesa archivos de texto y no ejecuta el código de las extensiones. En el lector local puedes editar los archivos; el portal estático es de solo lectura.
 
-## CLI
+## Comandos
 
 ```powershell
 # Vista previa del proyecto actual
@@ -137,7 +119,7 @@ node cli.js build --project "C:\ruta\a\mi-proyecto" --out .\speclens-site
 node cli.js --help
 ```
 
-El preview usa `127.0.0.1`. La lectura local no sube documentos a un servicio remoto. El build estático incluye un snapshot de los artefactos reconocidos en la carpeta de salida; compártelo solo cuando esos documentos se puedan publicar.
+El servidor local usa `127.0.0.1`. Al consultar los archivos, SpecLens los procesa en tu equipo. El portal estático contiene una copia de los artefactos reconocidos, así que revisa su contenido antes de compartirlo.
 
 ## Desarrollo
 
@@ -147,18 +129,4 @@ node cli.js preview --project .
 node --test
 ```
 
-El núcleo de parsing está en `packages/core/` y no accede al DOM, al disco ni a la red. El lector carga los archivos locales y conserva su contenido y ubicación. Mermaid se sirve desde la dependencia instalada; el build incluye sus recursos locales.
-
-## Estructura
-
-```text
-app.js                         Aplicación y vistas
-packages/core/                 Parsing y extracción de fuentes
-.specify/                      Constitución e integración de Spec Kit
-specs/                         Especificaciones de SpecLens
-.agents/skills/                Skills del proyecto
-tests/                         Pruebas del parser, CLI y vistas
-speclens-mark.svg              Marca y favicon
-```
-
-Consulta [la guía de uso de la CLI](specs/011-cli-preview-export/quickstart.md) y el [modelo de parsing](packages/core/index.d.ts) para más detalle.
+Consulta la [guía de uso de la CLI](specs/011-cli-preview-export/quickstart.md) para ver más ejemplos.
