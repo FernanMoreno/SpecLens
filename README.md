@@ -84,6 +84,7 @@ For a screen-by-screen explanation, read the [SpecLens user guide](docs/user-gui
 
 - Feature specifications and their related documents, with links to the original files.
 - User stories, requirements, and tasks as written in the project.
+- Source-backed KPIs for task markers, explicit requirement links, checklists, and feature specification coverage. Measures link to their evidence; extension artifacts stay separate.
 - Checklists, clarifications, contracts, and workflows when present.
 - Traceability links declared by identifiers in the documents. SpecLens does not infer links from similar wording.
 - Mermaid diagrams authored in the documents, with links to their source.
@@ -217,6 +218,7 @@ Para conocer cada pantalla, consulta la [guía de uso de SpecLens](docs/user-gui
 
 - Las especificaciones de cada funcionalidad y sus documentos relacionados, con enlaces a los archivos originales.
 - Historias de usuario, requisitos y tareas tal como aparecen en el proyecto.
+- KPIs basados en las casillas de tareas, enlaces explícitos a requisitos, checklists y especificaciones por funcionalidad. Cada indicador enlaza con su evidencia; los artefactos de extensiones se mantienen aparte.
 - Checklists, aclaraciones, contratos y flujos de trabajo cuando existen.
 - Relaciones de trazabilidad declaradas mediante identificadores. SpecLens no las deduce por similitud entre textos.
 - Diagramas Mermaid escritos en los documentos, con enlaces a su fuente.

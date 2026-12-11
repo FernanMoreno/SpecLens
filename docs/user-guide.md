@@ -58,6 +58,10 @@ Workflow summarizes stages declared in Spec Kit workflow YAML files under `.spec
 
 ## Review
 
+### KPIs
+
+KPIs summarizes task checkboxes, requirements with explicit story or task references, checklist markers, and feature `spec.md` coverage. Each measure shows its numerator and denominator and links to the screen where its source evidence can be reviewed. The per-feature breakdown uses the same definitions. Metrics describe the current files; they do not estimate velocity, schedule, or an overall quality score. Extension outputs are excluded and stay in **Extension files**. A measure with no source items is shown as not evaluated.
+
 ### Traceability
 
 Traceability connects requirements, user stories, and tasks when their identifiers explicitly reference one another in the feature documents. It also lists requirements with no detected link. Similar wording or nearby paragraphs do not create a relationship. Each endpoint and reference links to its source.
@@ -140,6 +144,10 @@ Esta pantalla reúne los contratos y documentos quickstart de cada funcionalidad
 Workflow resume las etapas declaradas en archivos YAML de Spec Kit bajo `.specify/workflows/`. Describe la configuración del flujo; no afirma que se haya ejecutado una etapa o un comando.
 
 ## Revisar
+
+### KPIs
+
+KPIs resume las casillas de tareas, los requisitos con referencias explícitas desde historias o tareas, las casillas de checklists y la presencia de `spec.md` por funcionalidad. Cada indicador muestra su numerador y denominador y enlaza con la pantalla donde se puede revisar la evidencia. El desglose por funcionalidad aplica las mismas definiciones. Las métricas describen los archivos actuales: no estiman velocidad, calendario ni una puntuación general de calidad. Los artefactos de extensiones quedan fuera y siguen en **Extension files**. Si no hay datos fuente para un indicador, aparece como «Sin evaluar».
 
 ### Traceability
 

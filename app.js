@@ -69,6 +69,7 @@ const icons = {
   overview: '<path d="M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z"/>',
   constitution: '<path d="M12 3 4 7v5c0 5 3.4 8 8 9 4.6-1 8-4 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/>',
   features: '<path d="M4 5h16M4 12h16M4 19h16"/><circle cx="7" cy="5" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="10" cy="19" r="2"/>',
+  kpis: '<path d="M4 19V5m0 14h17"/><path d="m7 15 4-4 3 2 6-7"/><circle cx="20" cy="6" r="1.5"/>',
   traceability: '<circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m8.6 10.7 6.8-3.4M8.6 13.3l6.8 3.4"/>',
   requirements: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="m3 6 1 1 2-2M3 12l1 1 2-2M3 18l1 1 2-2"/>',
   architecture: '<rect x="3" y="3" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/><rect x="14" y="3" width="7" height="6" rx="1"/><path d="M6.5 9v4h11V9M17.5 13v2"/>',
@@ -829,6 +830,61 @@ export function getTaskStats(project = state.project) {
   return { total, done, percent: total ? Math.round(done / total * 100) : 0 };
 }
 
+export function getProjectKpiSummary(project = state.project) {
+  const features = project?.features || [];
+  const requirements = project?.requirements || [];
+  const tasks = project?.tasks || [];
+  const checklists = project?.checklists || [];
+  const linkedRequirementKeys = new Set(
+    extractTraceabilityLinks(project)
+      .filter(link => link.to.type === "requirement")
+      .map(link => `${link.featureSlug}:${String(link.to.id || link.identifier).toUpperCase().replace(/[-_]/g, "")}`)
+  );
+  const isRequirementLinked = requirement => linkedRequirementKeys.has(
+    `${requirement.featureSlug}:${String(requirement.id).toUpperCase().replace(/[-_]/g, "")}`
+  );
+  const checklistItems = checklists.flatMap(checklist => checklist.items || []);
+  const taskStats = getTaskStats(project);
+  const linkedRequirements = requirements.filter(isRequirementLinked);
+  const featuresWithSpec = features.filter(feature =>
+    (feature.documents || []).some(document => document.type === "spec") || Boolean(feature.docs?.spec)
+  );
+
+  return {
+    tasks: taskStats,
+    requirements: { total: requirements.length, linked: linkedRequirements.length },
+    checklists: {
+      total: checklistItems.length,
+      checked: checklistItems.filter(item => item.checked).length,
+      files: checklists.length
+    },
+    specifications: { total: features.length, present: featuresWithSpec.length },
+    features: features.map(feature => {
+      const featureTasks = tasks.filter(task => task.featureSlug === feature.slug);
+      const featureRequirements = requirements.filter(requirement => requirement.featureSlug === feature.slug);
+      const featureChecklists = checklists.filter(checklist => checklist.featureSlug === feature.slug);
+      const featureItems = featureChecklists.flatMap(checklist => checklist.items || []);
+      return {
+        ...feature,
+        hasSpec: (feature.documents || []).some(document => document.type === "spec") || Boolean(feature.docs?.spec),
+        tasks: {
+          total: featureTasks.length,
+          done: featureTasks.filter(task => task.completed).length
+        },
+        requirements: {
+          total: featureRequirements.length,
+          linked: featureRequirements.filter(isRequirementLinked).length
+        },
+        checklists: {
+          files: featureChecklists.length,
+          total: featureItems.length,
+          checked: featureItems.filter(item => item.checked).length
+        }
+      };
+    })
+  };
+}
+
 function resolveTaskScope(project, requestedScope) {
   const features = project?.features || [];
   const scope = requestedScope ?? state.taskFeatureScope;
@@ -1138,7 +1194,7 @@ function sourcePage() {
 }
 
 function pageTitleFor(page) {
-  const labels = { overview: "Overview", constitution: "Constitution", features: "Features", stories: "User Stories", clarifications: "Clarifications", checklists: "Checklists", contracts: "Contracts & quickstart", extensions: "Extension artifacts", workflow: "Workflow", tasks: "Tasks", traceability: "Traceability", requirements: "Requirements", architecture: "Diagrams", history: "History", source: "Project source", reader: currentFeature()?.name || "Feature" };
+  const labels = { overview: "Overview", constitution: "Constitution", features: "Features", stories: "User Stories", clarifications: "Clarifications", checklists: "Checklists", contracts: "Contracts & quickstart", extensions: "Extension artifacts", workflow: "Workflow", tasks: "Tasks", kpis: "KPIs", traceability: "Traceability", requirements: "Requirements", architecture: "Diagrams", history: "History", source: "Project source", reader: currentFeature()?.name || "Feature" };
   return labels[page] || "Overview";
 }
 
@@ -1151,7 +1207,7 @@ function sidebar() {
     ["PROJECT", [["overview", "Overview", "overview"], ["constitution", "Constitution", "constitution"]]],
     ["DEFINE", [["features", "Features", "features"], ["stories", "User Stories", "file"], ["clarifications", "Clarifications", "spark"], ["requirements", "Requirements", "requirements"]]],
     ["DELIVER", [["tasks", "Tasks", "check"], ["checklists", "Checklists", "check"], ["contracts", "Contracts", "file", "Schemas and integration guides"], ["workflow", "Workflow", "workflow"]]],
-    ["REVIEW", [["traceability", "Traceability", "traceability", "Follow cited IDs to their source lines"], ["extensions", "Extension files", "file", "Browse outputs from installed extensions"], ["architecture", "Diagrams", "architecture"], ["history", "History", "history"]]]
+    ["REVIEW", [["kpis", "KPIs", "kpis", "Review project measures from its source files"], ["traceability", "Traceability", "traceability", "Follow cited IDs to their source lines"], ["extensions", "Extension files", "file", "Browse outputs from installed extensions"], ["architecture", "Diagrams", "architecture"], ["history", "History", "history"]]]
   ];
   const activePage = page => state.page === page || (state.page === "reader" && page === "features");
   const nav = groups.map(([group, links]) => `<div class="nav-group"><div class="nav-caption">${group}</div>${links.map(([page, label, glyph, description]) => `<button class="nav-link ${activePage(page) ? "active" : ""}" data-page="${page}" aria-label="${escapeHtml(label)}" ${description ? `title="${escapeHtml(description)}" aria-describedby="nav-help-${page}"` : ""} ${activePage(page) ? 'aria-current="page"' : ""}>${icon(glyph, 18)}<span>${escapeHtml(label)}</span>${page === "requirements" ? `<span class="nav-count">${getRequirements().length}</span>` : page === "stories" ? `<span class="nav-count">${getStories().length}</span>` : page === "extensions" ? `<span class="nav-count">${state.project.extensionArtifacts?.length || 0}</span>` : ""}${description ? `<small class="nav-description" id="nav-help-${page}">${escapeHtml(description)}</small>` : ""}</button>`).join("")}</div>`).join("");
@@ -1254,6 +1310,84 @@ function overviewPage() {
     <section class="overview-workspace"><div class="overview-feature-panel"><div class="section-heading"><div><h2>Features</h2><p>Open one to read its source spec.</p></div><button class="text-button" data-page="features">All ${state.project.features.length} ${icon("arrow", 15)}</button></div><div class="overview-feature-list">${featurePreview.map(overviewFeatureRow).join("")}</div></div>
       <aside class="overview-shortcuts"><div class="section-heading"><div><h2>Recent source</h2><p>Latest document in this project.</p></div></div><div class="recent-list">${recentSourceFilesMarkup(recentFiles)}</div><button class="overview-constitution-link" data-page="constitution">${icon("constitution", 17)}<span>Constitution</span><small>Project principles</small>${icon("arrow", 14)}</button></aside></section>
     </main>`;
+}
+
+function kpiLedgerRow({ title, description, value, total, unit, noData, page, action }) {
+  const evaluated = total > 0;
+  const percent = evaluated ? Math.round(value / total * 100) : null;
+  const current = evaluated ? `${percent}%` : "Not evaluated";
+  const progress = evaluated
+    ? `<span class="kpi-progress" role="progressbar" aria-label="${escapeHtml(title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></span>`
+    : "";
+  return `<article class="kpi-ledger-row"><div class="kpi-measure"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(description)}</p></div><div class="kpi-current"><strong>${current}</strong><small>${evaluated ? `${value} of ${total} ${unit}` : escapeHtml(noData)}</small>${progress}</div><button type="button" class="kpi-evidence-button" data-page="${page}">${escapeHtml(action)} ${icon("arrow", 14)}</button></article>`;
+}
+
+export function renderKpisPage(project = state.project) {
+  const summary = getProjectKpiSummary(project);
+  const issueList = getValidationIssues(project);
+  const ledger = [
+    kpiLedgerRow({
+      title: "Task completion",
+      description: "Checkbox tasks marked complete in feature tasks.md files.",
+      value: summary.tasks.done,
+      total: summary.tasks.total,
+      unit: "tasks checked",
+      noData: "No checkbox tasks found in feature tasks.md files.",
+      page: "tasks",
+      action: "Open tasks"
+    }),
+    kpiLedgerRow({
+      title: "Requirements with direct links",
+      description: "Requirements referenced by an explicit story or task identifier.",
+      value: summary.requirements.linked,
+      total: summary.requirements.total,
+      unit: "requirements linked",
+      noData: "No requirements were parsed from feature specifications.",
+      page: "traceability",
+      action: "Open traceability"
+    }),
+    kpiLedgerRow({
+      title: "Checklist completion",
+      description: "Checklist items marked as checked in recognized checklist files.",
+      value: summary.checklists.checked,
+      total: summary.checklists.total,
+      unit: "items checked",
+      noData: summary.checklists.files ? "Checklist files have no checkbox items." : "No checklist files were found.",
+      page: "checklists",
+      action: "Open checklists"
+    }),
+    kpiLedgerRow({
+      title: "Feature specification coverage",
+      description: "Features with a recognized spec.md document.",
+      value: summary.specifications.present,
+      total: summary.specifications.total,
+      unit: "features with spec.md",
+      noData: "No recognized feature documents were found.",
+      page: "features",
+      action: "Open features"
+    })
+  ].join("");
+  const featureRows = summary.features.map(feature => {
+    const spec = feature.hasSpec
+      ? `<button type="button" class="kpi-spec-link" data-feature="${escapeHtml(feature.slug)}" data-doc="spec" aria-label="Open ${escapeHtml(feature.name)} spec.md">Available ${icon("arrow", 13)}</button>`
+      : `<span class="kpi-spec-missing">No spec.md</span>`;
+    const taskValue = feature.tasks.total
+      ? `${feature.tasks.done}/${feature.tasks.total} <small>${Math.round(feature.tasks.done / feature.tasks.total * 100)}%</small>`
+      : `— <small>Not evaluated</small>`;
+    const requirementValue = feature.requirements.total
+      ? `${feature.requirements.linked}/${feature.requirements.total} <small>linked</small>`
+      : `— <small>No requirements</small>`;
+    const checklistValue = feature.checklists.total
+      ? `${feature.checklists.checked}/${feature.checklists.total} <small>checked</small>`
+      : `— <small>Not evaluated</small>`;
+    return `<tr><th scope="row"><button type="button" class="kpi-feature-link" data-feature="${escapeHtml(feature.slug)}" aria-label="Open ${escapeHtml(feature.name)} feature">${escapeHtml(feature.name)} ${icon("arrow", 13)}</button><small>${escapeHtml(feature.slug)}</small></th><td data-label="Spec">${spec}</td><td data-label="Tasks">${taskValue}</td><td data-label="Linked requirements">${requirementValue}</td><td data-label="Checklist items">${checklistValue}</td></tr>`;
+  }).join("");
+  const breakdown = summary.features.length
+    ? `<div class="kpi-breakdown-wrap"><table class="kpi-breakdown"><thead><tr><th scope="col">Feature</th><th scope="col">Specification</th><th scope="col">Tasks</th><th scope="col">Requirements</th><th scope="col">Checklist</th></tr></thead><tbody>${featureRows}</tbody></table></div>`
+    : `<div class="kpi-empty">No feature-level Spec Kit data was found. Open a project with feature documents to populate this breakdown.</div>`;
+  const featureBreakdown = `<details class="kpi-breakdown-disclosure"${summary.features.length <= 6 ? " open" : ""}><summary><span><strong>By feature</strong><small>Compare the same source-backed measures across feature folders.</small></span><span class="counter-chip">${summary.features.length} ${summary.features.length === 1 ? "feature" : "features"}</span>${icon("chevron", 16)}</summary>${breakdown}</details>`;
+
+  return `<main class="page-content kpis-page"><div class="page-intro simple-intro"><div><h1>KPIs</h1><p>Current indicators calculated from the project’s Spec Kit files.</p></div><span class="subtle-tag">SOURCE-BACKED</span></div><div class="kpi-evidence-note">${icon("file", 16)}<span>Values come from task and checklist markers, explicit requirement references, and spec.md files. They describe the files as they are now; SpecLens does not calculate velocity, schedule, or an overall quality score. Extension outputs remain in <button type="button" data-page="extensions">Extension files</button>.</span></div><section class="kpi-ledger" aria-label="Project KPI measures">${ledger}</section><section class="kpi-breakdown-section">${featureBreakdown}</section>${renderValidationPanel(issueList)}</main>`;
 }
 
 function featuresPage() {
@@ -1861,6 +1995,7 @@ function pageBody() {
     case "contracts": return renderContractsPage();
     case "workflow": return renderWorkflowPage();
     case "tasks": return renderTasksPage();
+    case "kpis": return renderKpisPage();
     case "reader": return featurePage();
     case "source": return sourcePage();
     case "constitution": return constitutionPage();
@@ -1874,7 +2009,7 @@ function pageBody() {
 
 const NAVIGATION_HISTORY_KEY = "speclensNavigation";
 const NAVIGATION_PAGES = new Set([
-  "overview", "features", "stories", "clarifications", "checklists", "contracts", "extensions", "workflow",
+  "overview", "features", "stories", "clarifications", "checklists", "contracts", "extensions", "workflow", "kpis",
   "tasks", "reader", "source", "constitution", "requirements", "traceability", "architecture", "history"
 ]);
 const NAVIGATION_FIELDS = ["page", "featureSlug", "doc", "selectedRequirement", "sourceLine", "sourcePath", "sourceReturnPage", "extensionScope"];
