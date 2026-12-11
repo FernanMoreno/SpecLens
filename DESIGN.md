@@ -132,7 +132,7 @@ A reviewer should be able to scan the project's shape, open the relevant artifac
 
 ## Brand mark
 
-The sidebar wordmark pairs the SpecLens name with a compact page-and-lens symbol: the page represents authored specifications and the mint focus lens represents examining them. Reuse `speclens-mark.svg` as the favicon; retain the clear wordmark and cool blue palette.
+The sidebar wordmark pairs the SpecLens name with a compact seed-and-lens symbol. Its seed shape nods to spec-driven development; the focused center and mint handle make the mark specific to SpecLens. Reuse `speclens-mark.svg` for the sidebar, favicon, documentation, and repository preview. Keep the cool blue palette and clear wordmark.
 
 ## Colors
 

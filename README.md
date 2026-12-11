@@ -27,10 +27,10 @@ SpecLens reads project files and presents them in a local interface. Each item l
 
 ### Screenshots
 
-The screenshots illustrate the interface with example content. The project data shown in them is not included in the repository or installation.
+These screenshots use SpecLens's own specifications from this repository. They are excluded from the installed package.
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="SpecLens overview with features, requirements, stories, and tasks" width="100%" />
+  <img src="docs/screenshots/overview.png" alt="SpecLens overview with features, requirements, stories, and task progress" width="100%" />
   <br />
   <sub>Project summary and feature list</sub>
 </p>
@@ -38,17 +38,17 @@ The screenshots illustrate the interface with example content. The project data 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/feature-reader.png" alt="Specification reader with stories, acceptance scenarios, and side index" width="100%" />
+      <img src="docs/screenshots/feature-reader.png" alt="Local Spec Reader specification with user stories and source links" width="100%" />
       <sub>Stories, scenarios, and requirements linked to their source documents</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/traceability.png" alt="Traceability map connecting stories, tasks, and requirements" width="100%" />
+      <img src="docs/screenshots/traceability.png" alt="Traceability map connecting Local Spec Reader stories, tasks, and requirements" width="100%" />
       <sub>Explicit links between stories, tasks, and requirements</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <img src="docs/screenshots/diagrams.png" alt="Mermaid diagrams linked to their source documents" width="100%" />
+      <img src="docs/screenshots/diagrams.png" alt="SpecLens flowchart showing how Mermaid diagrams are discovered and rendered" width="100%" />
       <sub>Mermaid diagrams grouped by feature</sub>
     </td>
   </tr>
@@ -160,10 +160,10 @@ SpecLens lee los archivos de un proyecto y los presenta en una interfaz local. C
 
 ### Capturas
 
-Las capturas ilustran la interfaz con datos de ejemplo. Los datos que aparecen en ellas no se incluyen en el repositorio ni en la instalación.
+Estas capturas usan las especificaciones de SpecLens que se conservan en este repositorio. No se incluyen en el paquete instalado.
 
 <p align="center">
-  <img src="docs/screenshots/overview.png" alt="Resumen de SpecLens con funcionalidades, requisitos, historias y tareas" width="100%" />
+  <img src="docs/screenshots/overview.png" alt="Resumen de SpecLens con funcionalidades, requisitos, historias y progreso de tareas" width="100%" />
   <br />
   <sub>Resumen del proyecto y sus funcionalidades</sub>
 </p>
@@ -171,17 +171,17 @@ Las capturas ilustran la interfaz con datos de ejemplo. Los datos que aparecen e
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/feature-reader.png" alt="Lector de especificaciones con historias, escenarios de aceptación e índice lateral" width="100%" />
+      <img src="docs/screenshots/feature-reader.png" alt="Especificación del lector local con historias de usuario y enlaces a las fuentes" width="100%" />
       <sub>Historias, escenarios y requisitos enlazados a sus documentos</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/traceability.png" alt="Mapa de trazabilidad entre historias, tareas y requisitos" width="100%" />
+      <img src="docs/screenshots/traceability.png" alt="Mapa de trazabilidad entre historias, tareas y requisitos del lector local" width="100%" />
       <sub>Relaciones explícitas entre historias, tareas y requisitos</sub>
     </td>
   </tr>
   <tr>
     <td colspan="2" align="center">
-      <img src="docs/screenshots/diagrams.png" alt="Diagramas Mermaid enlazados con sus documentos de origen" width="100%" />
+      <img src="docs/screenshots/diagrams.png" alt="Diagrama que explica cómo SpecLens encuentra y muestra los diagramas Mermaid" width="100%" />
       <sub>Diagramas Mermaid agrupados por funcionalidad</sub>
     </td>
   </tr>
