@@ -48,7 +48,7 @@ Capturas actuales de SpecLens con **Northstar Commerce**, el proyecto ficticio i
 
 ## Inicio rápido
 
-Requisito: Node.js 20 o posterior. Si faltan las dependencias propias de SpecLens, la CLI las instala desde `pnpm-lock.yaml` al ejecutar `preview` o `build`; necesita `pnpm` o Corepack. La instalación ocurre en SpecLens, nunca en el proyecto abierto.
+Requisito: Node.js 20 o posterior. Al ejecutar `preview` o `build` desde un checkout de SpecLens, la CLI instala sus dependencias desde `pnpm-lock.yaml` si faltan; necesita `pnpm` o Corepack. En ese modo, la instalación ocurre en el checkout de SpecLens.
 
 ```powershell
 git clone https://github.com/FernanMoreno/SpecLens.git
@@ -59,6 +59,17 @@ node cli.js preview --project "C:\ruta\a\mi-proyecto"
 Abre la dirección local que muestra la CLI, normalmente [http://127.0.0.1:4400](http://127.0.0.1:4400). Para leer este mismo repositorio, ejecuta `node cli.js preview` sin `--project`.
 
 El proyecto de ejemplo también está disponible al abrir la aplicación sin una carpeta cargada.
+
+### Instalar en un proyecto concreto
+
+Desde la raíz del proyecto que quieres revisar, instala SpecLens como dependencia de desarrollo y ejecuta su comando:
+
+```bash
+pnpm add -D github:FernanMoreno/SpecLens#main
+pnpm exec speclens --project .
+```
+
+Esto registra SpecLens en el `package.json` y el lockfile del proyecto. El paquete expone el ejecutable `speclens`; `cli.js` es su archivo interno. Las dependencias se instalan en `node_modules` del proyecto mediante `pnpm`. `specify` sigue siendo el CLI de GitHub Spec Kit para generar artefactos; `speclens` abre el lector del proyecto.
 
 ## Qué puedes explorar
 
